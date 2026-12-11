@@ -4,7 +4,7 @@
 你只要用中文說「畫一張…」，圖就會存進 `img` 資料夾。
 
 - **不用申請 API**、不用 API 金鑰：用的是你在網頁上登入的帳號，跟你自己打開網頁畫圖一樣。
-- **不用寫程式**：程式都寫好了，你只要雙擊、登入、開始畫。
+- **不用寫程式、不用點任何程式檔**：下載、安裝、登入都由 AI 幫你做，你只要照它說的登入、按「允許」。
 - **不會動到你平常用的 Chrome**：另外開一個專門給 AI 用的 Chrome 身分。
 
 > 只支援 **Windows 10、11**，要有 **Google Chrome**。
@@ -13,49 +13,43 @@
 
 ## 目錄
 
-1. [開始之前：先看這三件事](#1-開始之前先看這三件事)
-2. [下載和解壓縮](#2-下載和解壓縮)
-3. [安裝（雙擊 1-安裝.bat）](#3-安裝雙擊-1-安裝bat)
-4. [登入（雙擊 2-登入.bat）](#4-登入雙擊-2-登入bat)
-5. [確認登入成功（雙擊 3-確認登入.bat）](#5-確認登入成功雙擊-3-確認登入bat)
-6. [開始畫圖](#6-開始畫圖)
-7. [常見問題：卡住了看這裡](#7-常見問題卡住了看這裡)
-8. [這些程式在做什麼](#8-這些程式在做什麼)
-9. [不想下載？叫你的 AI 自己寫一份](#9-不想下載叫你的-ai-自己寫一份)
-10. [風險和授權](#10-風險和授權)
+1. [開始之前：先準備三樣東西](#1-開始之前先準備三樣東西)
+2. [叫 AI 下載懶人包](#2-叫-ai-下載懶人包)
+3. [在 OpenCode 打開懶人包資料夾](#3-在-opencode-打開懶人包資料夾)
+4. [叫 AI 幫你設定（安裝、登入）](#4-叫-ai-幫你設定安裝登入)
+5. [開始畫圖](#5-開始畫圖)
+6. [常見問題：卡住了看這裡](#6-常見問題卡住了看這裡)
+7. [這些程式在做什麼](#7-這些程式在做什麼)
+8. [不想下載？叫你的 AI 自己寫一份](#8-不想下載叫你的-ai-自己寫一份)
+9. [風險和授權](#9-風險和授權)
 
 ---
 
-## 1. 開始之前：先看這三件事
+## 1. 開始之前：先準備三樣東西
 
-1. **Muse 帳號**：到 <https://muse.ai/> 註冊。用邀請碼註冊的話，你和邀請你的人各得 10 億個 token。
-2. **Google 帳號**：要用 Gemini 畫圖的話，用你平常的 Google 帳號就可以。
-3. **一個 AI 助手**：
-   - 免費的：[OpenCode](https://opencode.ai/)，裡面有標「Free」的免費模型。
-   - 付費的：Claude Code。
-   - 這個懶人包兩個都能用。
+1. **Muse 帳號**：到 <https://muse.ai/> 註冊。有邀請碼的話，**註冊後 48 小時內**到設定兌換，你和邀請你的人各得 10 億個 token（每個帳號只能兌換一次，超過 48 小時入口就不見了）：
+   - 電腦網頁：左下角的選單 → **設定** → **一般** → **使用量** → **兌換邀請代碼**（英文介面是 Redeem invite code）
+   - 手機 App：左上角的選單 → **設定** → **Redeem token**
+2. **Google 帳號**：要用 Gemini 畫圖的話，用你平常的 Google 帳號就可以（只用 Muse 可以不用）。
+3. **OpenCode 桌面版**（免費的 AI 助手）：
+   - 到 <https://opencode.ai/> 往下捲，在 **Desktop** 按「**下載 Windows 版**」。大部分的電腦直接按就好；Snapdragon 處理器的筆電才要從旁邊的箭頭選 ARM64。
+   - 點兩下下載的安裝檔，照預設一直按「下一步」，最後按「完成」。之後從桌面或開始功能表的 **OpenCode** 圖示點兩下打開。
+   - 打開後，點對話框下面的**模型名稱**，在「選擇模型」清單裡挑一個寫著「**免費**」的。不用登入。
+   - 有 Claude Code 的話也可以用，做法一樣。
 
-> ⚠ Muse 和 Gemini 的小工具都**不是官方做的**。請先看 [第 10 節](#10-風險和授權)。
+> ⚠ Muse 和 Gemini 的小工具都**不是官方做的**。請先看 [第 9 節](#9-風險和授權)。
 
-## 2. 下載和解壓縮
+## 2. 叫 AI 下載懶人包
 
-1. 點這個連結下載：**<https://github.com/joumingt/ai-image-kit/releases/latest/download/ai-image-kit.zip>**
-   - 會直接下載一個 `ai-image-kit.zip`。
-   - 不要用這個網頁上綠色的 Code → Download ZIP：那個解出來的資料夾名稱不一樣，還會多包一層，跟教學對不上。
-2. **先解除封鎖**（很多人卡在這裡）：在下載的 zip 檔上**按右鍵 → 內容**，最下面如果有「**解除封鎖**」，打勾，按**確定**。
-   - 沒做這步的話，等一下雙擊時，Windows 會一直跳出藍色的警告。
-3. 在 zip 檔上**按右鍵 → 全部解壓縮**，把位置改成 **`C:\`**（只要 C 槽，後面什麼都不要），按**解壓縮**。
-   - 解出來就是 `C:\ai-image-kit` 資料夾。
-   - ❌ **不要直接在 zip 裡面雙擊**：那樣程式找不到其他檔案。
-   - ❌ **不要放在 OneDrive、桌面、「文件」裡**：同步可能把檔案鎖住；路徑太長或有特殊字元也容易出錯。
+打開 OpenCode，把下面這句話整句複製，貼到對話框，按送出：
 
-解壓縮後，資料夾裡應該看得到這些：
+> 請幫我下載這個檔案：https://github.com/joumingt/ai-image-kit/releases/latest/download/ai-image-kit.zip ，解壓縮到 C:\ai-image-kit（打開這個資料夾就要看到 README.md），做完告訴我。
+
+- 它問你可不可以執行、可不可以存取 `C:\ai-image-kit` 的話，按「**允許**」。
+- 做完之後，`C:\ai-image-kit` 裡會有：
 
 ```
 C:\ai-image-kit\
-├─ 1-安裝.bat
-├─ 2-登入.bat
-├─ 3-確認登入.bat
 ├─ AGENTS.md         給 AI 看的說明（OpenCode 會讀）
 ├─ CLAUDE.md         給 AI 看的說明（Claude Code 會讀）
 ├─ README.md         就是你正在看的這份
@@ -64,68 +58,62 @@ C:\ai-image-kit\
 └─ tools\            程式（不用打開）
 ```
 
-## 3. 安裝（雙擊 1-安裝.bat）
+<details>
+<summary>不想叫 AI 下載的話：自己下載</summary>
 
-1. 雙擊 **`1-安裝.bat`**，會跳出一個黑色視窗。
-2. 如果跳出藍色的「**Windows 已保護您的電腦**」：按「**其他資訊**」→「**仍要執行**」。
-3. 等它跑完，看到「**安裝完成**」，按任意鍵關掉。第一次大約 1 到 3 分鐘。
+1. 下載 <https://github.com/joumingt/ai-image-kit/releases/latest/download/ai-image-kit.zip>（不要用網頁上綠色的 Code → Download ZIP，那個解出來的資料夾名稱不一樣）。
+2. 在 zip 上按右鍵 →「全部解壓縮」，位置改成 **`C:\ai-image-kit`**，按「解壓縮」。不要放在 OneDrive、桌面、「文件」裡。
 
-它會裝這兩樣（已經有的會跳過）：
+</details>
 
-- **uv**：幫你準備 Python 和需要的套件。不用另外裝 Python。
-- **muse-cli**：跟 Muse 溝通的小工具（開源：<https://github.com/nikships/muse-cli>）。
+## 3. 在 OpenCode 打開懶人包資料夾
 
-> 裝完之後，**已經打開的 PowerShell、終端機、OpenCode 都要關掉再開**，新裝的東西才找得到。
+AI 要在這個資料夾裡，才讀得到 `AGENTS.md`、知道怎麼畫圖。
 
-## 4. 登入（雙擊 2-登入.bat）
+1. 在 OpenCode 對話框**下面**，點專案名稱（一開始是「**預設專案**」）。
+2. 選「**新增專案**」。
+3. 在跳出來的視窗，選 **C 槽**的 **`ai-image-kit`** 資料夾，按「**選擇資料夾**」。
+4. 對話框下面的專案名稱變成 `ai-image-kit` 就對了。之後打開 OpenCode，從這裡切到 `ai-image-kit` 就好。
 
-1. 雙擊 **`2-登入.bat`**，會跳出一個**新的 Chrome 視窗**，有兩個分頁：Muse 和 Gemini。
+## 4. 叫 AI 幫你設定（安裝、登入）
+
+在 `ai-image-kit` 這個專案裡，跟 AI 說：
+
+> 幫我設定
+
+AI 會照 `AGENTS.md` 一步一步做，每一步都會跟你說結果：
+
+1. **安裝**：裝 uv（用 Windows 內建的 winget）和 muse-cli。它問你可不可以執行，按「**允許**」。第一次大約 1 到 3 分鐘。
+2. **登入**：它會打開一個**新的 Chrome 視窗**，有 Muse 和 Gemini 兩個分頁。
    - 這是另一個「專門給 AI 用的 Chrome 身分」，跟你平常的 Chrome 分開，所以裡面什麼都沒登入，這是正常的。
-2. 在 **Muse 分頁**登入 muse.ai。
-3. 在 **Gemini 分頁**登入你的 Google 帳號（只用 Muse 的話可以跳過）。
-   - 如果跳出「要登入 Chrome 嗎？」「開啟同步？」：按**不用了**。只要登入網站，不用登入 Chrome 本身。
-   - Google 可能會要你用手機確認，照畫面做就好。
-4. **兩個都登入好之後，把這個 Chrome 視窗整個關掉**（按右上角的 ✕）。
-   - ⚠ **這一步最多人忘記**：這個視窗開著的時候，程式讀不到登入狀態。
+   - 在 **Muse 分頁**登入 muse.ai。
+   - 要用 Gemini 的話，在 **Gemini 分頁**登入 Google。跳出「要登入 Chrome 嗎？」「開啟同步？」：按**不用了**。
+   - **兩個都登入好之後，把這個 Chrome 視窗整個關掉**（按右上角的 ✕）。⚠ 這一步最多人忘記：視窗開著的時候，程式讀不到登入狀態。
+   - 回到 OpenCode，跟它說「**好了**」。
+3. **確認**：它會檢查，看到「**Muse：登入成功**」就可以畫圖了。
 
-> 登入只要做一次。過幾週如果出現「登入過期」，再雙擊一次 `2-登入.bat`，重新登入就好。
+> 登入只要做一次。過幾週如果出現「登入過期」，跟 AI 說「幫我重新登入」就好。
 
-## 5. 確認登入成功（雙擊 3-確認登入.bat）
+## 5. 開始畫圖
 
-雙擊 **`3-確認登入.bat`**，看到這兩行就成功了：
+在 `ai-image-kit` 這個專案裡，用中文跟 AI 說，例如：
 
-```
-Muse：登入成功
-Gemini：登入成功
-```
+> 用 Muse 畫一張：一隻橘貓趴在窗邊曬太陽，溫暖寫實，橫式 16:9，畫面裡不要有文字。
 
-看到別的訊息的話，照訊息做，或看 [第 7 節](#7-常見問題卡住了看這裡)。
-
-## 6. 開始畫圖
-
-### 用 OpenCode（免費）
-
-1. 打開檔案總管，進到 `C:\ai-image-kit`。
-2. 在資料夾裡的**空白處按右鍵 → 在終端機中開啟**。
-   - Windows 10 沒有這個選項的話：在上面的網址列打 `powershell`，按 Enter。
-3. 打 `opencode`，按 Enter。
-   - ⚠ **一定要在這個資料夾裡打開 OpenCode**。在別的地方打開的話，AI 讀不到 `AGENTS.md`，不知道怎麼畫圖。
-4. 第一次用的話，打 `/models`，挑一個後面寫著 **Free** 的模型。
-5. 用中文跟它說，例如：
-
-   > 用 Muse 畫一張：一隻橘貓趴在窗邊曬太陽，溫暖寫實，橫式 16:9，畫面裡不要有文字。
-
-6. 等 30 秒到 1 分鐘，圖會出現在 `C:\ai-image-kit\img`。
-
-### 用 Claude Code
-
-一樣在 `C:\ai-image-kit` 裡打開，跟它說要畫什麼。Claude Code 會讀 `CLAUDE.md`，做法一樣。
+- 它會跑畫圖的程式，大約等 30 秒到 1 分鐘，圖會存在 `C:\ai-image-kit\img`。
+- 不滿意就直接說哪裡要改，例如「貓改成坐著，背景加一盆植物」，它會再畫一張。
+- 要用 Gemini 就說「改用 Gemini 畫」。
 
 ### 不想用 AI，自己下指令也可以
 
+在 `C:\ai-image-kit` 打開 PowerShell：
+
 ```powershell
-uv run tools/muse.py draw "一隻橘貓趴在窗邊曬太陽，溫暖寫實，橫式 16:9"
-uv run tools/gemini.py draw "一隻橘貓趴在窗邊曬太陽，溫暖寫實，橫式 16:9"
+powershell -NoProfile -ExecutionPolicy Bypass -File tools/kit.ps1 setup
+powershell -NoProfile -ExecutionPolicy Bypass -File tools/kit.ps1 login
+powershell -NoProfile -ExecutionPolicy Bypass -File tools/kit.ps1 check
+powershell -NoProfile -ExecutionPolicy Bypass -File tools/kit.ps1 draw "一隻橘貓趴在窗邊曬太陽，溫暖寫實，橫式 16:9"
+powershell -NoProfile -ExecutionPolicy Bypass -File tools/kit.ps1 gemini "一隻橘貓趴在窗邊曬太陽，溫暖寫實，橫式 16:9"
 ```
 
 ### 描述怎麼寫比較好
@@ -144,35 +132,31 @@ uv run tools/gemini.py draw "一隻橘貓趴在窗邊曬太陽，溫暖寫實，
 
 一個額度用完，就換另一個。跟 AI 說「Muse 不行就改用 Gemini」，它會自己換。
 
-## 7. 常見問題：卡住了看這裡
+## 6. 常見問題：卡住了看這裡
 
 | 看到的訊息或狀況 | 怎麼辦 |
 |---|---|
-| 雙擊後跳出藍色「Windows 已保護您的電腦」 | 按「其他資訊」→「仍要執行」。或照第 2 節，先在 zip 上解除封鎖再解壓縮 |
-| 黑色視窗一閃就不見 | 你可能是在 zip 裡面雙擊的。先「全部解壓縮」，再到解壓縮出來的資料夾雙擊 |
-| `uv` 不是內部或外部命令 | 安裝後沒有重開。把所有 PowerShell、終端機、OpenCode 關掉再開 |
-| 「專用的 Chrome 視窗還開著」 | 把 `2-登入.bat` 開出來的那個 Chrome 視窗關掉，再試一次 |
-| 「還沒登入（或登入過期了）」 | 雙擊 `2-登入.bat`，在**那個新視窗**裡登入（不是你平常的 Chrome），登入好關掉 |
-| 「還沒有專用的 Chrome 身分」 | 還沒做第 4 節。雙擊 `2-登入.bat` |
-| 「找不到 Chrome」 | 先安裝 Google Chrome |
-| 「找不到 muse-cli」 | 雙擊 `1-安裝.bat`，裝好後重開終端機 |
-| AI 說它不知道怎麼叫 Muse | OpenCode 不是在 `C:\ai-image-kit` 裡打開的。關掉，照第 6 節在這個資料夾裡打開 |
+| AI 說它不知道怎麼叫 Muse | OpenCode 開的不是 `ai-image-kit` 這個專案。照第 3 節，從對話框下面切到 `ai-image-kit` |
+| 「專用的 Chrome 視窗還開著」 | 把 AI 開出來的那個 Chrome 視窗關掉，跟 AI 說「好了」 |
+| 「還沒登入（或登入過期了）」 | 跟 AI 說「幫我重新登入」，在**那個新視窗**裡登入（不是你平常的 Chrome），登入好關掉 |
 | AI 叫你貼 cookie、或要你打開「遠端偵錯」 | **不要照做**。跟它說「照 AGENTS.md 的做法，用 tools 裡的程式」 |
+| AI 問可不可以執行指令、可不可以存取資料夾 | 按「允許」。它跑的都是 `tools/kit.ps1`，在做什麼看第 7 節 |
+| 「找不到 Chrome」 | 先安裝 Google Chrome |
+| 「找不到 uv」「找不到 muse-cli」 | 跟 AI 說「幫我設定」 |
 | Muse 回了一段話，但沒有圖 | 描述寫清楚「畫一張圖」；或額度用完了，改用 Gemini |
 | Gemini 說沒辦法畫 | 今天的免費額度可能用完了，或描述被拒絕（真人、品牌）。改描述或改用 Muse |
 | 第一次跑很久 | 第一次要下載套件，等一下就好，之後就快了 |
 | PowerPoint 放不進 `.webp` 的圖 | 舊版 PowerPoint 不支援。跟 AI 說「把 img 裡的 webp 轉成 png」 |
-| 防毒軟體擋住 | 這些程式只連 muse.ai 和 google.com。不放心的話，看第 8 節它們在做什麼 |
+| 防毒軟體擋住 | 這些程式只連 muse.ai、google.com 和安裝來源。不放心的話，看第 7 節它們在做什麼 |
+| 免費模型不照做、一直出錯 | 換一個標「免費」的模型再試；或把第 2、4 節的步驟，一句一句跟它說 |
 
-## 8. 這些程式在做什麼
+## 7. 這些程式在做什麼
 
 全部都是開放原始碼，用記事本打開就看得到。
 
 | 檔案 | 做什麼 |
 |---|---|
-| `1-安裝.bat` | 沒有 uv 就從官網裝 uv；用 uv 裝 muse-cli；先把需要的套件下載好 |
-| `2-登入.bat` | 用一個獨立的資料夾（`%USERPROFILE%\.ai-chrome`）開 Chrome，打開 Muse 和 Gemini 的登入頁 |
-| `3-確認登入.bat` | 跑 `muse.py status` 和 `gemini.py check`，確認兩邊都讀得到登入狀態 |
+| `tools/kit.ps1` | AI 執行的總入口。`setup`：沒有 uv 就用 winget（或 uv 官網的安裝程式）裝 uv，再用 uv 裝 muse-cli；`login`：用一個獨立的資料夾（`%USERPROFILE%\.ai-chrome`）開 Chrome，打開 Muse 和 Gemini 的登入頁；`check`：確認兩邊都讀得到登入狀態；`draw`、`gemini`：畫圖 |
 | `tools/chrome_login.py` | **重點在這支**。在背景開那個專用的 Chrome 身分，從 Chrome 裡讀出網站的登入狀態（cookie），讀完就關掉。cookie 只放在記憶體裡 |
 | `tools/muse.py` | 把登入狀態交給 muse-cli，叫 Muse 畫圖，把圖下載到 `img`。muse-cli 一定要從檔案讀 cookie，所以每次開一個暫存資料夾給它，**跑完整個刪掉** |
 | `tools/gemini.py` | 把登入狀態交給 gemini-webapi，叫 Gemini 畫圖，存到 `img` |
@@ -186,15 +170,15 @@ uv run tools/gemini.py draw "一隻橘貓趴在窗邊曬太陽，溫暖寫實，
   - 在平常的 Chrome 打開「遠端偵錯」：開著的時候，電腦上的任何程式都能操作你的 Chrome，包括你登入的銀行和信箱。
 - 這裡的做法：另外開一個**只登入 Muse 和 Google** 的 Chrome 身分。程式只碰這個身分，你平常的 Chrome 完全不碰。
 
-## 9. 不想下載？叫你的 AI 自己寫一份
+## 8. 不想下載？叫你的 AI 自己寫一份
 
 打開 **`自己寫的提示詞.md`**，把裡面的提示詞整段複製，貼給你的 AI 助手（OpenCode、Claude Code、Cursor…都可以）。
 它會照著寫出一樣功能的程式。提示詞裡寫了每個會踩到的坑，AI 照著做就不會走冤枉路。
 
-## 10. 風險和授權
+## 9. 風險和授權
 
 - **muse-cli**（MIT 授權）和 **gemini-webapi**（AGPL-3.0 授權）都是社群做的開源工具，**不是 Muse、Google 官方的**。它們是模仿網頁的方式連線，平台可能認為違反使用條款，**帳號有被限制的風險，請自己評估**。
-- 這個懶人包**不包含**它們的程式碼：安裝時從官方來源（PyPI）下載。
+- 這個懶人包**不包含**它們的程式碼：安裝時從官方來源（PyPI）下載。uv 從 winget（微軟的套件來源）或 uv 官網安裝。
 - **不要把專用 Chrome 身分的資料夾（`%USERPROFILE%\.ai-chrome`）給別人**：裡面有你的登入狀態。
 - 畫出來的圖要商業使用前，先看 Muse、Google 的使用條款。
 - 不要拿來畫真實人物、冒充別人，或侵犯別人的商標和著作權。

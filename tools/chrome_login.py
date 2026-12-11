@@ -38,7 +38,7 @@ def read_cookies(url: str, keep) -> dict:
     """開 url 一次（讓會過期的 cookie 更新），回傳 keep(domain) 為真的 cookie：{名稱: 值}"""
     chrome = find_chrome()
     if not PROFILE.is_dir():
-        raise LoginError("還沒有專用的 Chrome 身分：請先雙擊「2-登入.bat」，登入好再關掉視窗")
+        raise LoginError("還沒有專用的 Chrome 身分：請跟 AI 說「幫我設定」（或執行 tools/kit.ps1 login），登入好再關掉視窗")
     port_file = PROFILE / "DevToolsActivePort"
     port_file.unlink(missing_ok=True)
     proc = subprocess.Popen(

@@ -32,7 +32,7 @@ async def run(cmd: str, prompt: str) -> int:
     except LoginError as e:
         sys.exit(f"Gemini 讀不到登入狀態：{e}")
     if "__Secure-1PSID" not in cookies:
-        sys.exit("Gemini 還沒登入（或登入過期了）：請雙擊「2-登入.bat」，在視窗裡登入 Google，登入好關掉視窗")
+        sys.exit("Gemini 還沒登入（或登入過期了）：請跟 AI 說「幫我重新登入」（或執行 tools/kit.ps1 login），在新的 Chrome 視窗裡登入 Google，登入好關掉視窗")
 
     from gemini_webapi import GeminiClient, set_log_level
 

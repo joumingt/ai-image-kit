@@ -30,7 +30,7 @@ IMG = ROOT / "img"
 def find_muse_cli() -> str:
     found = shutil.which("muse-cli") or str(Path.home() / ".local" / "bin" / "muse-cli.exe")
     if not Path(found).exists():
-        sys.exit("找不到 muse-cli：請先雙擊「1-安裝.bat」")
+        sys.exit("找不到 muse-cli：請跟 AI 說「幫我設定」（或執行 tools/kit.ps1 setup）")
     return found
 
 
@@ -41,7 +41,7 @@ def run_muse(args: list[str]) -> int:
     except LoginError as e:
         sys.exit(f"Muse 讀不到登入狀態：{e}")
     if "hatch_sess" not in cookies:
-        sys.exit("Muse 還沒登入（或登入過期了）：請雙擊「2-登入.bat」，在視窗裡登入 muse.ai，登入好關掉視窗")
+        sys.exit("Muse 還沒登入（或登入過期了）：請跟 AI 說「幫我重新登入」（或執行 tools/kit.ps1 login），在新的 Chrome 視窗裡登入 muse.ai，登入好關掉視窗")
     home = tempfile.mkdtemp(prefix="muse-")
     try:
         config = Path(home) / ".config" / "muse-cli"

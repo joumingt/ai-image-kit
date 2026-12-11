@@ -2,18 +2,39 @@
 
 你在一個「AI 畫圖懶人包」資料夾裡。使用者多半**沒有程式背景**：說話要白話，一次只叫他做一件事，告訴他按哪裡。
 
+所有事情都透過 **`tools/kit.ps1`** 做（下面寫成 `kit <指令>`），完整的指令是：
+
+```
+powershell -NoProfile -ExecutionPolicy Bypass -File tools/kit.ps1 <指令> [參數]
+```
+
+在這個資料夾裡執行。不管你的指令環境是 PowerShell、cmd 還是 bash，都用上面這一整行。
+
+## 使用者說「幫我設定」「幫我安裝」時
+
+照順序做，每一步做完跟使用者說結果：
+
+1. `kit setup`：安裝 uv 和 muse-cli（第一次 1 到 3 分鐘，逾時至少給 10 分鐘）。看到「安裝完成」才往下。
+2. `kit login`：會打開一個**新的 Chrome 視窗**。把程式印出來的三個步驟，用白話告訴使用者：
+   - 這是另一個專門給 AI 用的 Chrome，跟他平常的 Chrome 分開，裡面什麼都沒登入是正常的。
+   - 在 Muse 分頁登入；想用 Gemini 的話，在 Gemini 分頁登入 Google；跳出「要登入 Chrome 嗎」按「不用了」。
+   - **兩個都登入好，把這個 Chrome 視窗整個關掉**，再回來跟你說「好了」。
+3. 等使用者說好了，`kit check`。看到「Muse：登入成功」就跟他說可以開始畫圖了。沒有成功的話，照下面「登入」那一節處理。
+
+不需要使用者自己點任何檔案，也不要叫他去點 `.bat`。
+
 ## 使用者要畫圖時
 
 1. **預設用 Muse**：
 
    ```
-   uv run tools/muse.py draw "<描述>"
+   kit draw "<描述>"
    ```
 
 2. **Muse 失敗、沒收到圖、或使用者指定 Gemini**，改用 Gemini：
 
    ```
-   uv run tools/gemini.py draw "<描述>"
+   kit gemini "<描述>"
    ```
 
 3. 畫好的圖在 `img/`。跟使用者說檔名，告訴他到 `img` 資料夾看。
@@ -31,16 +52,16 @@
 
 - ❌ **不要叫使用者複製、貼上 cookie**，也不要打開、印出 cookie。
 - ❌ 不要跑 `muse-cli auth export`，不要叫使用者裝 Firefox、agent-browser，或在 Chrome 打開「遠端偵錯」。
-- ❌ 不要直接跑 `muse-cli`：一定透過 `uv run tools/muse.py …`，它才會帶登入狀態。
+- ❌ 不要直接跑 `muse-cli`：一定透過 `kit draw`、`kit muse …`，它才會帶登入狀態。
 - 程式說讀不到登入狀態時，**照錯誤訊息**跟使用者說要做什麼。常見的三種：
   - 「專用的 Chrome 視窗還開著」→ 請他把那個 Chrome 視窗關掉，再試一次。
-  - 「還沒登入（或登入過期了）」→ 請他雙擊 `2-登入.bat`，在跳出來的**新 Chrome 視窗**裡登入（不是他平常的 Chrome），登入好把視窗關掉。
-  - 「找不到 muse-cli」→ 請他雙擊 `1-安裝.bat`，裝好之後把終端機和你（AI 助手）都關掉再開。
+  - 「還沒登入（或登入過期了）」→ 執行 `kit login`，請他在跳出來的**新 Chrome 視窗**裡登入（不是他平常的 Chrome），登入好把視窗關掉，再 `kit check`。
+  - 「找不到 uv」「找不到 muse-cli」→ 執行 `kit setup`。
 
 ## 其他指令
 
-- 確認登入：`uv run tools/muse.py status`、`uv run tools/gemini.py check`
-- muse-cli 的其他功能，一樣在前面加 `uv run tools/muse.py`，例如 `uv run tools/muse.py history --limit 3`
+- 確認登入：`kit check`
+- muse-cli 的其他功能：`kit muse <指令>`，例如 `kit muse history --limit 3`
 
 ## 不要做的事
 
