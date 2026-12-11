@@ -7,6 +7,7 @@
 #   check            確認 Muse、Gemini 有沒有登入
 #   draw "描述"      叫 Muse 畫一張圖
 #   gemini "描述"    叫 Gemini 畫一張圖
+#   open [檔案]      打開一張圖（沒給檔名就打開 img 裡最新的那張）
 #   muse <其他指令>  muse-cli 的其他功能（例如 muse history --limit 3）
 #
 # 為什麼不用 .bat：雙擊下載來的 .bat 會跳 Windows 的藍色警告、還要按任意鍵；由 AI 執行這支就不會，也不用等人按鍵。
@@ -90,11 +91,19 @@ switch ($Cmd) {
     if ($LASTEXITCODE -eq 0) { Write-Output "Gemini：登入成功" } else { Write-Output "Gemini：沒有登入（只用 Muse 的話可以不管）" }
     exit $m
   }
+  "open" {
+    $f = if ($Rest.Count -gt 0) { Get-Item -LiteralPath $Rest[0] -ErrorAction SilentlyContinue } else {
+      Get-ChildItem img -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -ne ".gitkeep" } | Sort-Object LastWriteTime -Descending | Select-Object -First 1 }
+    if (-not $f) { Write-Output "img 資料夾裡還沒有圖。"; exit 1 }
+    Invoke-Item -LiteralPath $f.FullName
+    Write-Output "已經打開：$($f.FullName)"
+    exit 0
+  }
   "draw" { Invoke-Uv (@("run", "tools\muse.py", "draw") + $Rest) }
   "gemini" { Invoke-Uv (@("run", "tools\gemini.py", "draw") + $Rest) }
   "muse" { Invoke-Uv (@("run", "tools\muse.py") + $Rest) }
   default {
-    Write-Output "用法：powershell -NoProfile -ExecutionPolicy Bypass -File tools/kit.ps1 <setup|login|check|draw|gemini|muse> [參數]"
+    Write-Output "用法：powershell -NoProfile -ExecutionPolicy Bypass -File tools/kit.ps1 <setup|login|check|draw|gemini|open|muse> [參數]"
     exit 0
   }
 }

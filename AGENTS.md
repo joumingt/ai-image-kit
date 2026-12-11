@@ -37,7 +37,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/kit.ps1 <指令> [參�
    kit gemini "<描述>"
    ```
 
-3. 畫好的圖在 `img/`。跟使用者說檔名，告訴他到 `img` 資料夾看。
+3. 畫好的圖在 `img/`。跟使用者說檔名；他說「打開來看」，就執行 `kit open`（打開最新的那張；要打開別張就在後面加檔名）。
 4. 一張要 20 到 60 秒，先跟使用者說「畫圖中，大約要等一分鐘」。指令的逾時至少給 6 分鐘。
 
 ### 描述怎麼寫
