@@ -8,6 +8,7 @@ from pathlib import Path
 from accounts import (account_order, accounts, cached_usage, disabled, enabled_accounts, login_hint, mark_ok, mark_spent,
                       record_login, save_usage)
 from services import NotReady, Service, Unsupported
+import updater
 
 ROOT = Path(__file__).resolve().parent.parent
 IMG = ROOT / "img"
@@ -39,11 +40,12 @@ def refresh_stale(svc: Service, say=print) -> None:
         refresh_usage(svc, n)
 
 
-def make(svc: Service, prompt: str, say=print, out_dir: Path = IMG) -> tuple[int, list[Path]]:
-    """先用「還沒用完、剩最多」的帳號畫，失敗就換下一個，成功就停。回傳 (結束代碼, 新檔案)"""
+def make(svc: Service, prompt: str, say=print, out_dir: Path = IMG, retry: bool = True) -> tuple[int, list[Path]]:
+    """先用「還沒用完、剩最多」的帳號畫，失敗就換下一個，成功就停。回傳 (結束代碼, 新檔案)。
+    全部失敗、而且有帳號不是因為額度用完（可能是網站改版、工具要更新）：先看工具有沒有新版，換好就再畫一次（retry）。"""
     out_dir.mkdir(exist_ok=True)
     refresh_stale(svc, say)
-    tried = False
+    tried = failed = False
     for n in account_order(svc.key):
         try:
             result = svc.draw(n, prompt, out_dir, say)
@@ -60,8 +62,20 @@ def make(svc: Service, prompt: str, say=print, out_dir: Path = IMG) -> tuple[int
         if result.status == "limit":
             refresh_usage(svc, n)  # 讀一下真正的用量，才知道什麼時候恢復
             mark_spent(svc.key, n)
+        else:
+            failed = True
         if result.message:
             say(result.message)
+    if failed and retry:
+        tool = updater.after_failure(svc.key, say)
+        if tool:
+            say("用新版再畫一次…")
+            if not tool.restart:
+                return make(svc, prompt, say, out_dir, retry=False)
+            if out_dir == IMG:  # 新版的 Python 套件要重開程式才會載入：用新版重跑一次同一個指令
+                before = set(out_dir.iterdir())
+                code = updater.rerun(["draw", "--via", svc.key, prompt])
+                return code, sorted(set(out_dir.iterdir()) - before)
     if not tried and accounts() and not enabled_accounts():
         say("\n每個帳號都停用了：要恢復的話執行 kit accounts enable <編號>")
     else:

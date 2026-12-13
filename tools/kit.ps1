@@ -11,6 +11,7 @@
 #   gemini "描述"    叫 Gemini 畫一張圖（同上）
 #   open [檔案]      打開一張圖（沒給檔名就打開 img 裡最新的那張）
 #   muse [--account N] <其他指令>  muse-cli 的其他功能（例如 muse history --limit 3）
+#   update           現在就看 muse-cli、gemini-webapi 有沒有新版（平常每天自動在背景看一次；先試用，能用才換）
 #
 # 多個帳號：一個帳號一個專用的 Chrome 身分（第 1 個 %USERPROFILE%\.ai-chrome、第 2 個 .ai-chrome-2…），
 # 每個身分裡登入一組 Muse 和 Google 帳號；只有 Muse 或只有 Google 有第二個帳號也可以，另一個分頁不登入就好。
@@ -38,11 +39,21 @@ function Find-Uv {
   return $null
 }
 
+# 自動更新試用過、確定能用的套件版本（tools/updater.py 寫的；沒有這個檔就用腳本預設的版本）
+function Get-RunArgs {
+  $data = if ($env:AI_KIT_HOME) { $env:AI_KIT_HOME } else { Join-Path $env:USERPROFILE ".ai-image-kit" }
+  $pins = Join-Path $data "pins.txt"
+  if (Test-Path $pins) { return @("run", "-q", "--with-requirements", $pins) }
+  return @("run", "-q")
+}
+
 # 其他指令都交給 tools/kit.py（Python 那邊才有服務清單、換帳號這些邏輯）
 function Invoke-Kit([string[]]$KitArgs) {
   $uv = Find-Uv
   if (-not $uv) { Write-Output "找不到 uv：請先執行 setup（powershell -NoProfile -ExecutionPolicy Bypass -File tools/kit.ps1 setup）"; exit 3 }
-  & $uv run -q tools\kit.py @KitArgs
+  $env:AI_KIT_UV = $uv
+  $runArgs = Get-RunArgs
+  & $uv @runArgs tools\kit.py @KitArgs
   exit $LASTEXITCODE
 }
 
@@ -69,7 +80,8 @@ switch ($Cmd) {
     if ($LASTEXITCODE -ne 0) { Write-Output "[錯誤] muse-cli 沒有裝好。請確認網路，再試一次。"; exit 1 }
     & $uv tool update-shell 2>&1 | Out-Null
     Write-Output "[3/3] 先下載畫圖要用的套件（第一次比較久）..."
-    & $uv run -q tools\kit.py --help 2>&1 | Out-Null
+    $runArgs = Get-RunArgs
+    & $uv @runArgs tools\kit.py --help 2>&1 | Out-Null
     Write-Output "安裝完成。下一步：login（打開專用的 Chrome 視窗登入）"
     exit 0
   }
@@ -88,8 +100,9 @@ switch ($Cmd) {
   "draw" { Invoke-Kit (@("draw") + $Rest) }
   "gemini" { Invoke-Kit (@("draw", "--via", "gemini") + $Rest) }
   "muse" { Invoke-Kit (@("muse") + $Rest) }
+  "update" { Invoke-Kit (@("update") + $Rest) }
   default {
-    Write-Output "用法：powershell -NoProfile -ExecutionPolicy Bypass -File tools/kit.ps1 <setup|login [N|new]|check|status|accounts|draw|gemini|open|muse> [參數]"
+    Write-Output "用法：powershell -NoProfile -ExecutionPolicy Bypass -File tools/kit.ps1 <setup|login [N|new]|check|status|accounts|draw|gemini|open|muse|update> [參數]"
     exit 0
   }
 }

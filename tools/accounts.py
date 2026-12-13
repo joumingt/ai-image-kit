@@ -6,12 +6,13 @@
 狀態記在 .ai-chrome-state.json（只有帳號編號、數字、時間這類資料，沒有登入資料）。
 要換資料夾：設環境變數 AI_CHROME_PROFILE。
 """
-import contextlib
 import datetime
 import json
 import os
 import time
 from pathlib import Path
+
+from locks import file_lock
 
 PROFILE = Path(os.environ.get("AI_CHROME_PROFILE") or Path.home() / ".ai-chrome")
 MAX_ACCOUNTS = 9
@@ -51,36 +52,9 @@ def save_state(state: dict) -> None:
         pass  # 記不下來只是下次會先試到用完的帳號，不影響畫圖
 
 
-@contextlib.contextmanager
 def _state_lock():
     """視窗程式和 AI 可能同時改狀態：改之前先鎖住（最多等 5 秒，等不到就照樣改）"""
-    try:
-        import msvcrt
-    except ImportError:  # 不是 Windows
-        yield
-        return
-    try:
-        f = open(STATE.with_name(STATE.name + ".lock"), "a+b")
-    except OSError:
-        yield
-        return
-    locked = False
-    try:
-        for _ in range(100):
-            try:
-                msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
-                locked = True
-                break
-            except OSError:
-                time.sleep(0.05)
-        yield
-    finally:
-        if locked:
-            try:
-                msvcrt.locking(f.fileno(), msvcrt.LK_UNLCK, 1)
-            except OSError:
-                pass
-        f.close()
+    return file_lock(STATE.with_name(STATE.name + ".lock"), wait=5)
 
 
 def update_state(change) -> None:

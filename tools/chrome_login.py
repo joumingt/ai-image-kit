@@ -18,6 +18,7 @@ from pathlib import Path
 import websocket  # websocket-client
 
 from accounts import profile
+from locks import file_lock
 
 CHROME_PATHS = [
     Path(os.environ.get("PROGRAMFILES", r"C:\Program Files")) / "Google/Chrome/Application/chrome.exe",
@@ -46,6 +47,12 @@ def _debug_chrome(account: int, url: str):
         if account == 1:
             raise LoginError("還沒有專用的 Chrome 身分：請跟 AI 說「幫我設定」（或執行 tools/kit.ps1 login），登入好再關掉視窗")
         raise LoginError(f"還沒有第 {account} 個帳號的 Chrome 身分：執行 tools/kit.ps1 login {account}，登入好再關掉視窗")
+    # 同一個身分同時只能開一個 Chrome：別的指令（例如背景的自動更新）正在用就先排隊，最多等 2 分鐘
+    with file_lock(folder.with_name(folder.name + ".lock"), wait=120):
+        yield from _run_debug_chrome(chrome, folder, account, url)
+
+
+def _run_debug_chrome(chrome: str, folder: Path, account: int, url: str):
     port_file = folder / "DevToolsActivePort"
     port_file.unlink(missing_ok=True)
     proc = subprocess.Popen(

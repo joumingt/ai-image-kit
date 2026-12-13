@@ -11,6 +11,7 @@
   uv run tools/kit.py accounts [add|name|disable|enable|remove] …   帳號管理（kit accounts help 看說明）
   uv run tools/kit.py status [--json] [--cached] 每個帳號還剩多少額度（--cached：只看上次記下的，不重新查）
   uv run tools/kit.py muse [--account N] <…>     muse-cli 的其他指令
+  uv run tools/kit.py update                     現在就看 Muse 工具、Gemini 工具有沒有新版（平常每天自動在背景看一次）
 
 服務：muse、gemini（清單在 tools/services/__init__.py）。
 """
@@ -22,6 +23,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import runner  # noqa: E402
 import status  # noqa: E402
+import updater  # noqa: E402
 from accounts import (MAX_ACCOUNTS, accounts, disabled, display, forget, in_use, last_login, load_state,  # noqa: E402
                       login_hint, next_free, profile, set_disabled, set_name, to_recycle_bin)
 from chrome_login import LoginError, open_window  # noqa: E402
@@ -152,6 +154,10 @@ def cmd_accounts(args: list[str]) -> int:
             sys.exit(f"沒有移除成功（{folder}）：請確認那個 Chrome 視窗已經關掉，再試一次；"
                      "還是不行的話，重新開機後再試一次")
         forget(n)
+        try:  # 排隊用的鎖檔（chrome_login.py），留著也沒關係
+            folder.with_name(folder.name + ".lock").unlink(missing_ok=True)
+        except OSError:
+            pass
         print(f"好了：{_d(n)}已經移除（專用 Chrome 身分在資源回收筒，後悔的話可以從那裡還原）")
         return 0
     print(ACCOUNTS_HELP)
@@ -188,8 +194,48 @@ def cmd_muse(args: list[str]) -> int:
     return get("muse").passthrough(args, account)
 
 
+def cmd_update(args: list[str]) -> int:
+    if "--background" in args:
+        return updater.background_main()
+    print("看看 Muse 工具（muse-cli）、Gemini 工具（gemini-webapi）有沒有新版；有的話先試用，能用才換（可能要一兩分鐘）…")
+    results = updater.run_updates(say=print)
+    if "updated" in results.values():
+        print("更新好了。")
+    elif "retry" in results.values():
+        print("這次有些沒辦法更新（看上面的訊息），之後會自動再試，現在照常可以畫圖。")
+    return 0
+
+
+def cmd_selftest(args: list[str]) -> int:
+    """（自動更新內部用）用這個環境裡的版本做一次不花額度的檢查。結束代碼：0＝過、1＝沒過、3＝沒辦法試"""
+    if not args:
+        return 3
+    svc = get(args[0])
+    if svc.key == "gemini":
+        import importlib.metadata
+        version = importlib.metadata.version("gemini_webapi")
+        if "--version-only" in args:
+            print(version)
+            return 0
+        if "--expect" in args and args[args.index("--expect") + 1:args.index("--expect") + 2] != [version]:
+            print(f"版本不對：這個環境是 {version}")
+            return 3
+    n = updater.test_account(svc.key)
+    if n is None:
+        print("還沒有帳號")
+        return 3
+    try:
+        c = svc.check(n, say=print)
+    except Exception as e:  # noqa: BLE001
+        print(f"{type(e).__name__}: {e}")
+        return 1
+    print(c.status, c.detail)
+    return {"ok": 0, "no_login": 3}.get(c.status, 1)
+
+
 COMMANDS = {"draw": cmd_draw, "check": cmd_check, "login": cmd_login, "status": cmd_status, "accounts": cmd_accounts,
-            "muse": cmd_muse}
+            "muse": cmd_muse, "update": cmd_update, "selftest": cmd_selftest}
+QUIET = ("update", "selftest")  # 自動更新自己的指令：不印更新訊息、不再開背景檢查
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -197,7 +243,14 @@ def main(argv: list[str] | None = None) -> int:
     if not args or args[0] in ("-h", "--help") or args[0] not in COMMANDS:
         print(__doc__)
         return 0
-    return COMMANDS[args[0]](args[1:])
+    if args[0] not in QUIET:
+        for line in updater.pop_notices():  # 背景更新好了：告訴使用者一行就好（--json 時印到 stderr，不弄壞 JSON）
+            print(f"（自動更新：{line}）", file=sys.stderr if "--json" in args else sys.stdout)
+    try:
+        return COMMANDS[args[0]](args[1:])
+    finally:
+        if args[0] not in QUIET:
+            updater.maybe_start_background()
 
 
 if __name__ == "__main__":

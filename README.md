@@ -112,6 +112,11 @@ AI 會照 `AGENTS.md` 一步一步做，每一步都會跟你說結果：
 
 跟 AI 說「**還剩多少**」。它會一個帳號一個帳號查（一個帳號大約 15 秒），告訴你 Muse、Gemini 各還剩幾 %、什麼時候恢復。
 
+### 畫圖工具會自己更新嗎？
+
+會。Muse 和 Gemini 的網站常改版，畫圖用的兩個工具（muse-cli、gemini-webapi）也常出新版。懶人包每天會自己在背景看一次：
+有新版就**先試用**，確定能用才換；新版有問題就繼續用原本的，不會讓你突然畫不出圖。想馬上更新就跟 AI 說「**幫我更新**」。
+
 ## 5. 開始畫圖
 
 在 `ai-image-kit` 這個專案裡，用中文跟 AI 說，例如：
@@ -165,6 +170,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/kit.ps1 gemini "一隻
 | Muse 回了一段話，但沒有圖 | 描述寫清楚「畫一張圖」；或額度用完了，改用 Gemini |
 | Gemini 說沒辦法畫 | 今天的免費額度可能用完了，或描述被拒絕（真人、品牌）。改描述或改用 Muse |
 | 第一次跑很久 | 第一次要下載套件，等一下就好，之後就快了 |
+| 出現「（自動更新：已經把 Muse 工具更新到 …）」 | 不用做什麼，畫圖工具自己更新好了 |
 | PowerPoint 放不進 `.webp` 的圖 | 舊版 PowerPoint 不支援。跟 AI 說「把 img 裡的 webp 轉成 png」 |
 | 防毒軟體擋住 | 這些程式只連 muse.ai、google.com 和安裝來源。不放心的話，看第 7 節它們在做什麼 |
 | 免費模型不照做、一直出錯 | 換一個標「免費」的模型再試；或把第 2、4 節的步驟，一句一句跟它說 |
@@ -175,13 +181,15 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/kit.ps1 gemini "一隻
 
 | 檔案 | 做什麼 |
 |---|---|
-| `tools/kit.ps1` | AI 執行的總入口。`setup`：沒有 uv 就用 winget（或 uv 官網的安裝程式）裝 uv，再用 uv 裝 muse-cli；其他指令（`login`、`check`、`draw`、`gemini`…）都交給 `tools/kit.py` |
+| `tools/kit.ps1` | AI 執行的總入口。`setup`：沒有 uv 就用 winget（或 uv 官網的安裝程式）裝 uv，再用 uv 裝 muse-cli；其他指令（`login`、`check`、`draw`、`gemini`、`update`…）都交給 `tools/kit.py`（有自動更新試用過的版本時，用 `--with-requirements` 帶上） |
 | `tools/kit.py` | Python 這邊的入口。`login`：用一個獨立的資料夾（`%USERPROFILE%\.ai-chrome`）開 Chrome，打開每個服務的登入頁（`login new` 新增一個帳號，第二個帳號的資料夾是 `.ai-chrome-2`）；`check`：確認每個帳號都讀得到登入狀態；`draw`：畫圖；`status`：剩多少；`accounts`：帳號取名、停用、移除 |
 | `tools/chrome_login.py` | **重點在這支**。在背景開那個專用的 Chrome 身分，從 Chrome 裡讀出網站的登入狀態（cookie），讀完就關掉。cookie 只放在記憶體裡 |
 | `tools/accounts.py` | 有哪些帳號、各還剩多少、哪個帳號用完了到什麼時候恢復（記在 `.ai-chrome-state.json`，只有帳號編號、名字、數字和時間，沒有登入資料）；移除帳號時把專用 Chrome 身分丟到資源回收筒 |
 | `tools/runner.py` | 畫圖時挑帳號：先用剩最多的；額度用完、或沒給圖，就換下一個 |
 | `tools/status.py` | `kit status`：每個帳號還剩多少。Muse 是在背景打開 Muse 網頁的「訂閱」頁讀「已使用 N%」；Gemini 是登入時 Gemini 本來就會回傳用量 |
 | `tools/services/` | 一個服務一個檔案。`muse.py`：把登入狀態交給 muse-cli 叫 Muse 畫圖（muse-cli 一定要從檔案讀 cookie，所以每次開一個暫存資料夾給它，**跑完整個刪掉**）；`gemini.py`：把登入狀態交給 gemini-webapi 叫 Gemini 畫圖 |
+| `tools/updater.py` | 畫圖工具自動更新：每天最多看一次 PyPI，有新版先用 uv 暫時下載來試（不花額度的檢查），能用才換、換不上去就裝回原本的版本。紀錄在 `%USERPROFILE%\.ai-image-kit\` |
+| `tools/locks.py` | 好幾個程式同時跑時（例如背景更新和畫圖）排隊用同一個 Chrome 身分、同一個紀錄檔 |
 | `tools/muse.py`、`tools/gemini.py` | 舊的用法（`uv run tools/muse.py draw …`）還能跑，內容轉給上面的程式 |
 | `AGENTS.md`、`CLAUDE.md` | 給 AI 看的使用說明：要畫圖時跑哪個程式、不准叫你貼 cookie、出錯時怎麼跟你說 |
 

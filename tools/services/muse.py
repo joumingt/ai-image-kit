@@ -2,6 +2,7 @@
 
 muse-cli 一定要從檔案讀 cookie，所以每次開一個暫存資料夾給它用，跑完整個刪掉：cookie 不會留在硬碟上。
 """
+import contextlib
 import datetime
 import hashlib
 import os
@@ -69,6 +70,21 @@ def parse_usage(body: str | None, text: str) -> dict:
     raise RuntimeError("Muse 的訂閱頁面上找不到用量")
 
 
+# 自動更新試用新版時，改用 uv 暫時下載的那一版（還沒裝進去），見 use_command
+_override: dict | None = None
+
+
+@contextlib.contextmanager
+def use_command(cmd: list[str], timeout: float):
+    """這段期間 run_muse 改跑 cmd（例如 uv tool run --from muse-cli==新版 muse-cli），每次最多跑 timeout 秒"""
+    global _override
+    _override = {"cmd": cmd, "timeout": timeout}
+    try:
+        yield
+    finally:
+        _override = None
+
+
 def find_muse_cli() -> str:
     found = shutil.which("muse-cli") or str(Path.home() / ".local" / "bin" / "muse-cli.exe")
     if not Path(found).exists():
@@ -84,7 +100,7 @@ def node_id(account: int) -> str:
 
 def run_muse(args: list[str], account: int = 1, capture: bool = False, echo: bool = True) -> tuple[int, str]:
     """用第 account 個帳號跑 muse-cli；capture 時把輸出收起來一起回傳（echo 時也照樣印出來）"""
-    muse = find_muse_cli()
+    command, timeout = (_override["cmd"], _override["timeout"]) if _override else ([find_muse_cli()], None)
     try:
         cookies = read_cookies("https://muse.ai/", lambda d: d in ("muse.ai", ".muse.ai"), account)
     except LoginError as e:
@@ -105,8 +121,9 @@ def run_muse(args: list[str], account: int = 1, capture: bool = False, echo: boo
             "PYTHONIOENCODING": "utf-8",
         }
         if not capture:
-            return subprocess.run([muse, *args], env=env).returncode, ""
-        r = subprocess.run([muse, *args], env=env, capture_output=True, text=True, encoding="utf-8", errors="replace")
+            return subprocess.run([*command, *args], env=env, timeout=timeout).returncode, ""
+        r = subprocess.run([*command, *args], env=env, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                           timeout=timeout)
         out = (r.stdout or "") + (r.stderr or "")
         if echo and out.strip():
             print(out.rstrip())
