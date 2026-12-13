@@ -5,7 +5,8 @@ say 是印訊息的函式：指令列用 print，視窗程式可以換成自己�
 import time
 from pathlib import Path
 
-from accounts import account_order, accounts, cached_usage, login_hint, mark_ok, mark_spent, save_usage
+from accounts import (account_order, accounts, cached_usage, disabled, enabled_accounts, login_hint, mark_ok, mark_spent,
+                      record_login, save_usage)
 from services import NotReady, Service, Unsupported
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -26,7 +27,7 @@ def refresh_usage(svc: Service, account: int) -> bool:
 
 def refresh_stale(svc: Service, say=print) -> None:
     """有兩個以上帳號時，挑帳號要靠剩餘額度：記下的數字太舊（或沒有）就先查一次。只有一個帳號不用挑，不查。"""
-    found = accounts()
+    found = enabled_accounts()
     if len(found) < 2:
         return
     now = time.time()
@@ -61,7 +62,10 @@ def make(svc: Service, prompt: str, say=print, out_dir: Path = IMG) -> tuple[int
             mark_spent(svc.key, n)
         if result.message:
             say(result.message)
-    say("\n" + (svc.all_failed_text() if tried else svc.no_account_text()))
+    if not tried and accounts() and not enabled_accounts():
+        say("\n每個帳號都停用了：要恢復的話執行 kit accounts enable <編號>")
+    else:
+        say("\n" + (svc.all_failed_text() if tried else svc.no_account_text()))
     return 1, []
 
 
@@ -71,9 +75,15 @@ def check(svc: Service, say=print) -> int:
     if not found:
         say(f"{svc.name}：沒有登入（{login_hint()}）")
         return 1
+    off = disabled()
     ok = 0
     for n in found:
+        if n in off:
+            say(f"{svc.label(n)}：已停用，跳過（要恢復：kit accounts enable {n}）")
+            continue
         c = svc.check(n, say)
+        if c.status != "fail":
+            record_login(svc.key, n, c.status == "ok")
         if c.status == "ok":
             ok += 1
             say(f"{svc.label(n)}：登入成功")

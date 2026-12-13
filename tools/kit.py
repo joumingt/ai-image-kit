@@ -7,7 +7,8 @@
 用法：
   uv run tools/kit.py draw [--via 服務] "描述"   畫一張圖（沒寫 --via 就用 Muse）
   uv run tools/kit.py check                      每個帳號、每個服務有沒有登入
-  uv run tools/kit.py login [N]                  打開第 N 個帳號的專用 Chrome 視窗讓使用者登入
+  uv run tools/kit.py login [N|new]              打開第 N 個帳號（new＝新增一個）的專用 Chrome 視窗讓使用者登入
+  uv run tools/kit.py accounts [add|name|disable|enable|remove] …   帳號管理（kit accounts help 看說明）
   uv run tools/kit.py status [--json] [--cached] 每個帳號還剩多少額度（--cached：只看上次記下的，不重新查）
   uv run tools/kit.py muse [--account N] <…>     muse-cli 的其他指令
 
@@ -21,7 +22,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import runner  # noqa: E402
 import status  # noqa: E402
-from accounts import MAX_ACCOUNTS, accounts, login_hint  # noqa: E402
+from accounts import (MAX_ACCOUNTS, accounts, disabled, display, forget, in_use, last_login, load_state,  # noqa: E402
+                      login_hint, next_free, profile, set_disabled, set_name, to_recycle_bin)
 from chrome_login import LoginError, open_window  # noqa: E402
 from services import SERVICES, get  # noqa: E402
 
@@ -52,9 +54,13 @@ def cmd_check(args: list[str]) -> int:
 
 def cmd_login(args: list[str]) -> int:
     n = 1
-    if args:
+    if args and args[0] == "new":  # 新增帳號：用最小的空號
+        n = next_free()
+        if n is None:
+            sys.exit(f"[錯誤] 已經有 {MAX_ACCOUNTS} 個帳號了，最多 {MAX_ACCOUNTS} 個。要換的話先移除一個（kit accounts remove <編號>）")
+    elif args:
         if not (args[0].isdigit() and 1 <= int(args[0]) <= MAX_ACCOUNTS):
-            sys.exit(f"[錯誤] login 後面接第幾個帳號（1 到 {MAX_ACCOUNTS}），例如 login 2")
+            sys.exit(f"[錯誤] login 後面接第幾個帳號（1 到 {MAX_ACCOUNTS}）或 new（新增一個帳號），例如 login 2")
         n = int(args[0])
     try:
         open_window(n, [s.login_url for s in SERVICES])
@@ -71,6 +77,85 @@ def cmd_login(args: list[str]) -> int:
         print(f"  {i}. {step}")
     print("使用者說好了之後，執行 check。")
     return 0
+
+
+ACCOUNTS_HELP = """帳號管理：
+  kit accounts                     列出每個帳號（編號、名字、上次檢查的登入結果、有沒有停用）
+  kit accounts add                 新增一個帳號（跟 kit login new 一樣，打開新的專用 Chrome 視窗）
+  kit accounts name 2 "公司的"     幫帳號取名字（名字留空 "" 就是拿掉）
+  kit accounts disable 2           停用：不拿來畫圖、也不查用量
+  kit accounts enable 2            恢復使用
+  kit accounts remove 2            說明會移除什麼（不會真的刪）
+  kit accounts remove 2 --yes      真的移除：把專用 Chrome 身分丟到資源回收筒（要先問過使用者）"""
+
+
+def _d(n: int) -> str:
+    """「帳號 3 」「帳號 2（公司的）」：後面接中文時，數字後面空一格比較好讀"""
+    s = display(n)
+    return s + " " if s[-1].isdigit() else s
+
+
+def _account_arg(args: list[str]) -> int:
+    if not args or not args[0].isdigit() or int(args[0]) not in accounts():
+        have = "、".join(str(n) for n in accounts()) or "（還沒有）"
+        sys.exit(f"[錯誤] 要寫哪一個帳號：現在有的帳號是 {have}")
+    return int(args[0])
+
+
+def cmd_accounts(args: list[str]) -> int:
+    sub, rest = (args[0], args[1:]) if args else ("list", [])
+    if sub in ("-h", "--help", "help"):
+        print(ACCOUNTS_HELP)
+        return 0
+    if sub == "add":
+        return cmd_login(["new"])
+    if sub == "list":
+        found = accounts()
+        if not found:
+            print(f"還沒有任何帳號：{login_hint()}")
+            return 1
+        state = load_state()
+        off = disabled(state)
+        for n in found:
+            parts = []
+            for svc in SERVICES:
+                last = last_login(svc.key, n, state)
+                parts.append(f"{svc.name} " + ("✓" if last and last["ok"] else "✗" if last else "？"))
+            note = "　已停用" if n in off else ""
+            print(f"{display(n, state)}　{'　'.join(parts)}{note}")
+        print("（✓＝上次檢查有登入、✗＝上次檢查沒登入、？＝還沒檢查過；要重新檢查：kit check）")
+        return 0
+    if sub == "name":
+        n = _account_arg(rest)
+        name = " ".join(rest[1:]).strip()
+        set_name(n, name)
+        print(f"好了：帳號 {n} 的名字" + (f"是「{name}」" if name else "拿掉了"))
+        return 0
+    if sub in ("disable", "enable"):
+        n = _account_arg(rest)
+        set_disabled(n, sub == "disable")
+        print(f"好了：{display(n)} " + ("停用了，不會拿來畫圖、也不查用量（要恢復：kit accounts enable %d）" % n
+                                        if sub == "disable" else "恢復使用了"))
+        return 0
+    if sub == "remove":
+        n = _account_arg(rest)
+        folder = profile(n)
+        if "--yes" not in rest:
+            print(f"這會把{_d(n)}的專用 Chrome 身分（{folder}）丟到資源回收筒，裡面的登入狀態會一起移除；"
+                  "img 裡畫好的圖不受影響。")
+            print(f"跟使用者確認過之後，執行：kit accounts remove {n} --yes")
+            return 0
+        if in_use(n):
+            sys.exit(f"{_d(n)}的專用 Chrome 視窗還開著：請先關掉那個視窗，再試一次")
+        if not to_recycle_bin(folder):
+            # Chrome 被強制關掉時，Windows 偶爾會把裡面的檔案鎖到重新開機為止
+            sys.exit(f"沒有移除成功（{folder}）：請確認那個 Chrome 視窗已經關掉，再試一次；"
+                     "還是不行的話，重新開機後再試一次")
+        forget(n)
+        print(f"好了：{_d(n)}已經移除（專用 Chrome 身分在資源回收筒，後悔的話可以從那裡還原）")
+        return 0
+    print(ACCOUNTS_HELP)
+    return 1
 
 
 def cmd_status(args: list[str]) -> int:
@@ -103,7 +188,8 @@ def cmd_muse(args: list[str]) -> int:
     return get("muse").passthrough(args, account)
 
 
-COMMANDS = {"draw": cmd_draw, "check": cmd_check, "login": cmd_login, "status": cmd_status, "muse": cmd_muse}
+COMMANDS = {"draw": cmd_draw, "check": cmd_check, "login": cmd_login, "status": cmd_status, "accounts": cmd_accounts,
+            "muse": cmd_muse}
 
 
 def main(argv: list[str] | None = None) -> int:

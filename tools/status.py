@@ -6,7 +6,7 @@ import datetime
 import time
 import unicodedata
 
-from accounts import accounts, cached_usage, save_usage
+from accounts import accounts, cached_usage, disabled, load_state, name_of, record_login, save_usage
 from services import SERVICES, NotReady, Unsupported
 
 WEEKDAY = "一二三四五六日"
@@ -68,6 +68,8 @@ def read_one(svc, account: int, fresh: bool = True) -> dict:
         except NotReady as e:
             detail = str(e)
             status = "no_login" if ("還沒登入" in detail or "登入過期" in detail) else "not_ready"
+            if status == "no_login":
+                record_login(svc.key, account, False)
             return {"status": status, "detail": detail}
         except Unsupported:
             return {"status": "unsupported"}
@@ -75,14 +77,21 @@ def read_one(svc, account: int, fresh: bool = True) -> dict:
             if attempt == 2:
                 return {"status": "error", "detail": f"{type(e).__name__}: {e}"}
     save_usage(svc.key, account, usage)
+    record_login(svc.key, account, True)
     return _enrich({"status": "ok", **usage, "checked_at": time.time()})
 
 
 def collect(fresh: bool = True, services=None, only: list[int] | None = None) -> list[dict]:
+    """每個帳號一筆：{"account": 2, "name": "公司的", "disabled": False, "services": {...}}；停用的帳號不查"""
     services = services or SERVICES
+    state = load_state()
+    off = disabled(state)
     rows = []
     for n in only or accounts():
-        rows.append({"account": n, "services": {svc.key: read_one(svc, n, fresh) for svc in services}})
+        row = {"account": n, "name": name_of(n, state), "disabled": n in off, "services": {}}
+        if n not in off:
+            row["services"] = {svc.key: read_one(svc, n, fresh) for svc in services}
+        rows.append(row)
     return rows
 
 
@@ -100,7 +109,11 @@ def render(rows: list[dict], services=None) -> str:
     name_w = max(_width(n) for n in names.values()) + 2
     lines = []
     for row in rows:
-        lines.append(f"帳號 {row['account']}")
+        title = f"帳號 {row['account']}" + (f"（{row['name']}）" if row.get("name") else "")
+        if row.get("disabled"):
+            lines.append(f"{title}：已停用（不查、也不拿來畫圖；要恢復：kit accounts enable {row['account']}）")
+            continue
+        lines.append(title)
         for key, info in row["services"].items():
             head = "  " + _pad(names.get(key, key), name_w)
             status = info["status"]

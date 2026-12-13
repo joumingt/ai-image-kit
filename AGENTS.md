@@ -60,15 +60,29 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/kit.ps1 <指令> [參�
 
 ## 使用者有好幾個 Muse 或 Google 帳號時
 
-一個帳號一個專用的 Chrome 身分：第 1 個就是 `kit login` 開的那個，第 2 個用 `kit login 2`、第 3 個 `kit login 3`（最多 9 個）。
+一個帳號一個專用的 Chrome 身分：第 1 個就是 `kit login` 開的那個，之後的帳號編號 2、3…（最多 9 個）。
 
-1. 執行 `kit login 2`，跟使用者說：這是**第二個帳號專用**的新 Chrome 視窗，在 Muse 分頁登入**另一個** Muse 帳號、在 Gemini 分頁登入**另一個** Google 帳號；
-   只有其中一種有第二個帳號的話，另一個分頁不用登入。登入好把視窗整個關掉，再說「好了」。
+1. 執行 `kit login new`（新增一個帳號，自動用下一個空的編號；印出來的訊息會說是第幾個帳號），跟使用者說：這是**新帳號專用**的新 Chrome 視窗，
+   在 Muse 分頁登入**另一個** Muse 帳號、在 Gemini 分頁登入**另一個** Google 帳號；
+   只有其中一種有另一個帳號的話，另一個分頁不用登入。登入好把視窗整個關掉，再說「好了」。
+   某個帳號登入過期、要重新登入時，用 `kit login <編號>`（例如 `kit login 2`），**不要**用 `new`，不然會多出一個空帳號。
 2. `kit check` 會一個帳號一行列出「Muse 帳號 2：登入成功」這類結果。
 3. 之後 `kit draw`、`kit gemini` 會**自己挑帳號**：先用還沒用完、剩最多的帳號；額度用完、或沒給圖，就換下一個。
    用完的帳號排到最後，到它恢復的時間（Muse 是每週，Gemini 是 5 小時或每週）才再用。不用另外做什麼。
    有兩個以上帳號時，畫圖前偶爾會先花幾秒「看一下每個帳號還剩多少」（記下的數字超過一天才會），這是正常的。
 4. `kit muse` 的其他指令預設用第 1 個帳號，要看別的帳號加 `--account 2`（例如 `kit muse --account 2 history --limit 3`）。
+
+### 幫帳號取名、停用、移除（`kit accounts`）
+
+- 列出帳號：`kit accounts`。每個帳號一行：編號、名字、上次檢查的登入結果（✓ 有登入、✗ 沒登入、？ 還沒檢查過）、有沒有停用。
+- 取名字：使用者說「2 號是公司的」→ `kit accounts name 2 "公司的"`。之後訊息會寫成「帳號 2（公司的）」。名字給空的 `""` 就是拿掉。
+- 暫時不用某個帳號：`kit accounts disable 2`（不拿來畫圖、也不查用量）；要恢復：`kit accounts enable 2`。
+- 移除帳號：**一定要先問使用者**。
+  1. 先執行 `kit accounts remove 2`（不加 `--yes`）：只會說明要移除什麼，不會真的動到東西。把說明轉述給使用者，問他確定嗎。
+  2. 使用者明確說要移除，才執行 `kit accounts remove 2 --yes`。專用 Chrome 身分會丟到**資源回收筒**（後悔可以還原），`img/` 的圖不受影響。
+  3. 說「視窗還開著」→ 請他把那個帳號的 Chrome 視窗關掉再試。說「沒有移除成功」→ 確認視窗都關了再試；還不行就請他重新開機後再試。
+  - 不要自己去刪 `%USERPROFILE%\.ai-chrome-*` 資料夾，一定透過 `kit accounts remove`。
+- 移除後編號會空出來，下次 `kit login new` 會先用那個空號。
 
 ## 使用者問「還剩多少」「哪個帳號還能用」時
 
@@ -82,6 +96,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/kit.ps1 <指令> [參�
 
 - 確認登入：`kit check`（每個帳號一行）
 - 剩餘額度：`kit status`（每個帳號、每個服務一段；`--cached` 只看上次記下的，`--json` 給程式讀）
+- 帳號管理：`kit accounts`（列出）、`kit accounts add`（等於 `kit login new`）、`name`、`disable`、`enable`、`remove`（先問使用者）
 - muse-cli 的其他功能：`kit muse <指令>`，例如 `kit muse history --limit 3`
 
 ## 不要做的事

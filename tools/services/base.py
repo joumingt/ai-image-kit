@@ -6,7 +6,7 @@
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from accounts import accounts, login_hint
+from accounts import accounts, login_hint, name_of
 
 
 class NotReady(Exception):
@@ -47,7 +47,11 @@ class Service:
     login_step_more = ""
 
     def label(self, account: int) -> str:
-        return self.name if len(accounts()) <= 1 else f"{self.name} 帳號 {account}"
+        """「Muse」（只有一個帳號時）、「Muse 帳號 2」、「Muse 帳號 2（公司的）」"""
+        if len(accounts()) <= 1:
+            return self.name
+        name = name_of(account)
+        return f"{self.name} 帳號 {account}" + (f"（{name}）" if name else "")
 
     def check(self, account: int, say=print) -> Check:
         raise NotImplementedError

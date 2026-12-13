@@ -144,7 +144,7 @@ def account_order(service: str) -> list[int]:
         spent = spent_until(service, n, state) > now or left == 0
         return (spent, -(100 if left is None else left), n)
 
-    return sorted(accounts(), key=key)
+    return sorted(enabled_accounts(state), key=key)
 
 
 def _reset_guess(usage: dict | None, now: float) -> float | None:
@@ -175,6 +175,105 @@ def mark_ok(service: str, account: int) -> None:
             s.get("spent", {}).get(service, {}).pop(str(account), None)
             s.get(service, {}).pop(str(account), None)
         update_state(change)
+
+
+# ---- 帳號管理：名字、停用、移除（kit accounts）----
+
+def name_of(account: int, state: dict | None = None) -> str:
+    return ((load_state() if state is None else state).get("names") or {}).get(str(account), "")
+
+
+def display(account: int, state: dict | None = None) -> str:
+    """「帳號 2（公司的）」"""
+    name = name_of(account, state)
+    return f"帳號 {account}（{name}）" if name else f"帳號 {account}"
+
+
+def set_name(account: int, name: str) -> None:
+    def change(state):
+        names = state.setdefault("names", {})
+        if name:
+            names[str(account)] = name
+        else:
+            names.pop(str(account), None)
+    update_state(change)
+
+
+def disabled(state: dict | None = None) -> set[int]:
+    return {int(n) for n in (load_state() if state is None else state).get("disabled", [])}
+
+
+def set_disabled(account: int, flag: bool) -> None:
+    def change(state):
+        items = {int(n) for n in state.get("disabled", [])}
+        (items.add if flag else items.discard)(account)
+        state["disabled"] = sorted(items)
+    update_state(change)
+
+
+def enabled_accounts(state: dict | None = None) -> list[int]:
+    """沒有停用的帳號（畫圖、查用量只用這些）"""
+    off = disabled(state)
+    return [n for n in accounts() if n not in off]
+
+
+def next_free() -> int | None:
+    """新增帳號用的編號：最小的空號（移除後留下的空號可以再用）；滿了就 None"""
+    return next((n for n in range(1, MAX_ACCOUNTS + 1) if not profile(n).exists()), None)
+
+
+def in_use(account: int) -> bool:
+    """這個帳號的專用 Chrome 現在開著嗎（Chrome 開著時會把身分資料夾裡的 lockfile 鎖住）"""
+    lock = profile(account) / "lockfile"
+    if not lock.exists():
+        return False
+    try:
+        lock.unlink()  # 沒人用的話刪得掉（Chrome 下次開會再建）
+        return False
+    except PermissionError:
+        return True
+    except OSError:
+        return False
+
+
+def record_login(service: str, account: int, ok: bool) -> None:
+    """記下最近一次檢查的結果（kit accounts 不用重新檢查就能列出來）"""
+    update_state(lambda s: s.setdefault("login", {}).setdefault(service, {}).__setitem__(
+        str(account), {"ok": ok, "at": time.time()}))
+
+
+def last_login(service: str, account: int, state: dict | None = None) -> dict | None:
+    return ((load_state() if state is None else state).get("login") or {}).get(service, {}).get(str(account))
+
+
+def forget(account: int) -> None:
+    """移除帳號後，把它的名字、停用、用量、用完紀錄、登入紀錄都清掉"""
+    key = str(account)
+
+    def change(state):
+        (state.get("names") or {}).pop(key, None)
+        state["disabled"] = [n for n in state.get("disabled", []) if int(n) != account]
+        for group in ("usage", "spent", "login"):
+            for per_service in (state.get(group) or {}).values():
+                per_service.pop(key, None)
+    update_state(change)
+
+
+def to_recycle_bin(path: Path) -> bool:
+    """把資料夾丟到資源回收筒（不是直接刪掉，後悔還拿得回來）。成功回 True"""
+    import ctypes
+    from ctypes import wintypes
+
+    class SHFILEOPSTRUCTW(ctypes.Structure):
+        _fields_ = [("hwnd", wintypes.HWND), ("wFunc", wintypes.UINT), ("pFrom", wintypes.LPCWSTR),
+                    ("pTo", wintypes.LPCWSTR), ("fFlags", ctypes.c_uint16), ("fAnyOperationsAborted", wintypes.BOOL),
+                    ("hNameMappings", ctypes.c_void_p), ("lpszProgressTitle", wintypes.LPCWSTR)]
+
+    FO_DELETE, FOF_SILENT, FOF_NOCONFIRMATION, FOF_ALLOWUNDO, FOF_NOERRORUI = 3, 0x4, 0x10, 0x40, 0x400
+    op = SHFILEOPSTRUCTW(None, FO_DELETE, str(path) + "\0", None,
+                         FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_SILENT | FOF_NOERRORUI, False, None, None)
+    rc = ctypes.windll.shell32.SHFileOperationW(ctypes.byref(op))
+    return rc == 0 and not op.fAnyOperationsAborted and not path.exists()
 
 
 LIMIT_WORDS = ("limit", "quota", "credit", "insufficient", "exceed", "token", "額度", "用完", "上限", "不足", "已達")
