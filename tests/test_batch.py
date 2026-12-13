@@ -11,6 +11,7 @@ from kit_test_env import DAY, Base, usage
 import accounts
 import kit
 import runner
+from locks import file_lock
 from services import NotLoggedIn, Result
 
 
@@ -183,6 +184,56 @@ class BatchTest(Base):
         with mock.patch("runner.make", return_value=(0, [])) as make:
             runner.make_many(FakeService(), ["貓"], out_dir=self.out, retry=False)
         make.assert_called_once()
+
+
+class OtherProgramTest(BatchTest):
+    """別的程式（另一個 kit 指令、視窗、別的專案的 AI）正在用某個帳號：先用空著的，都在用就排隊（#18）"""
+
+    def hold(self, n: int, seconds: float) -> None:
+        """在另一個執行緒鎖住帳號 n（像別的程式正在用它），seconds 秒後放開"""
+        ready = threading.Event()
+
+        def holder():
+            with file_lock(runner._account_lock(FakeService(), n), wait=1) as got:
+                self.assertTrue(got)
+                ready.set()
+                time.sleep(seconds)
+
+        thread = threading.Thread(target=holder, daemon=True)
+        thread.start()
+        self.addCleanup(thread.join)
+        ready.wait(2)
+        self.assertTrue(runner.busy_elsewhere(FakeService(), n))
+
+    def make(self, svc: FakeService) -> tuple[int, list[Path]]:
+        return runner.make(svc, "貓", say=self.lines.append, out_dir=self.out, retry=False)
+
+    def test_single_draw_uses_a_free_account_first(self):
+        self.fresh(1, 2, a1=90, a2=60)  # 平常會先用 1
+        self.hold(1, 1.0)
+        svc = FakeService()
+        self.assertEqual(self.make(svc)[0], 0)
+        self.assertEqual(svc.calls, [(2, "貓")])
+        self.assertFalse(any("正在做別的" in line for line in self.lines))
+
+    def test_waits_when_the_only_account_is_busy(self):
+        self.fresh(1)
+        self.hold(1, 0.6)
+        svc = FakeService()
+        started = time.monotonic()
+        self.assertEqual(self.make(svc)[0], 0)
+        self.assertGreater(time.monotonic() - started, 0.4)
+        self.assertTrue(any("Muse 帳號 1 正在做別的" in line for line in self.lines))
+        self.assertFalse(runner.busy_elsewhere(svc, 1))  # 畫完放開了
+
+    def test_batch_starts_with_the_free_account(self):
+        self.fresh(1, 2, a1=90, a2=60)
+        self.hold(1, 0.6)
+        svc = FakeService()
+        code, files = self.run_many(svc, ["貓", "狗"])
+        self.assertEqual((code, len(files)), (0, 2))
+        self.assertEqual(svc.calls[0][0], 2)  # 空著的先畫
+        self.assertTrue(any("正在做別的" in line for line in self.lines))  # 另一張排隊等帳號 1
 
 
 class ParseTest(unittest.TestCase):

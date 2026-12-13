@@ -229,7 +229,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/kit.ps1 video "一隻�
 | `tools/services/` | 一個服務一個檔案。`muse.py`：把登入狀態交給 muse-cli 叫 Muse 畫圖、做影片（muse-cli 一定要從檔案讀 cookie，所以每次開一個暫存資料夾給它，**跑完整個刪掉**）；`gemini.py`：把登入狀態交給 gemini-webapi 叫 Gemini 畫圖、做影片（Google 不讓別的程式直接下載畫好的圖和影片，所以改用那個帳號的專用 Chrome 去拿） |
 | `tools/updater.py` | 自動更新。懶人包自己：每天看一次這個 repo 的 Releases，有新版就下載、比對 SHA-256、解壓縮到暫存資料夾試跑，過了才換（先備份，換完不能跑就換回來；不碰 `img`）。畫圖工具：每天最多看一次 PyPI，有新版先用 uv 暫時下載來試（不花額度的檢查），能用才換、換不上去就裝回原本的版本。紀錄在 `%USERPROFILE%\.ai-image-kit\` |
 | `VERSION`、`.github/workflows/release.yml` | 懶人包的版本。推 `v` 開頭的 tag 時，GitHub 自動打包 `ai-image-kit.zip` 和它的 SHA-256 發到 Releases；使用者的懶人包從這裡下載、比對 SHA-256、試跑過才換 |
-| `tools/locks.py` | 好幾個程式同時跑時（例如背景更新和畫圖）排隊用同一個 Chrome 身分、同一個紀錄檔 |
+| `tools/locks.py` | 好幾個程式同時跑時（例如背景更新和畫圖、視窗和 AI 的指令）排隊用同一個 Chrome 身分、同一個帳號、同一個紀錄檔 |
 | `tools/muse.py`、`tools/gemini.py` | 舊的用法（`uv run tools/muse.py draw …`）還能跑，內容轉給上面的程式 |
 | `AGENTS.md`、`CLAUDE.md` | 給 AI 看的使用說明：要畫圖時跑哪個程式、不准叫你貼 cookie、出錯時怎麼跟你說 |
 

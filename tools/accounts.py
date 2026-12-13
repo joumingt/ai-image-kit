@@ -306,10 +306,11 @@ def remove_account(account: int) -> str | None:
         if not to_recycle_bin(folder):
             return "failed"
         forget(account)
-    try:  # 鎖檔留著也沒關係，刪得掉就刪
-        lock.unlink(missing_ok=True)
-    except OSError:
-        pass
+    for f in [lock, *folder.parent.glob(f"{folder.name}.*.lock")]:  # 鎖檔（還有 runner.py 的帳號鎖）留著也沒關係，刪得掉就刪
+        try:
+            f.unlink(missing_ok=True)
+        except OSError:
+            pass
     return None
 
 

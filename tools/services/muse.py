@@ -5,18 +5,20 @@ muse-cli 一定要從檔案讀 cookie，所以每次開一個暫存資料夾給�
 import contextlib
 import datetime
 import hashlib
+import json
 import os
 import re
 import shutil
 import subprocess
 import tempfile
 import time
+import urllib.parse
 from pathlib import Path
 
 from accounts import login_hint, looks_like_limit
 from chrome_login import LoginError, NoLogin, probe_page, read_cookies
 
-from .base import Check, NotLoggedIn, NotReady, Result, Service
+from .base import Check, NotLoggedIn, NotReady, Result, Service, move_into
 
 # 剩餘額度：muse-cli 沒有這個功能。Muse 網頁「設定 → 訂閱」(/subscriptions) 會顯示「已使用 N%」，
 # 資料是網頁用 Next.js server action（POST，帶 Next-Action header）拿的，回應裡有 percentUsed、resetsAt、tierId。
@@ -99,8 +101,11 @@ def node_id(account: int) -> str:
     return hashlib.sha256(key.encode()).hexdigest()[:16]
 
 
-def run_muse(args: list[str], account: int = 1, capture: bool = False, echo: bool = True) -> tuple[int, str]:
-    """用第 account 個帳號跑 muse-cli；capture 時把輸出收起來一起回傳（echo 時也照樣印出來）"""
+@contextlib.contextmanager
+def muse_session(account: int = 1):
+    """讀一次第 account 個帳號的登入狀態，這段期間用同一份跑好幾個 muse-cli 指令
+    （畫圖時「傳訊息」和「讀對話紀錄」只要開一次專用 Chrome）。
+    給的是 run(args, capture=False, echo=True) -> (結束代碼, 輸出)：capture 時把輸出收起來一起回傳（echo 時也照樣印出來）"""
     command, timeout = (_override["cmd"], _override["timeout"]) if _override else ([find_muse_cli()], None)
     try:
         cookies = read_cookies("https://muse.ai/", lambda d: d in ("muse.ai", ".muse.ai"), account)
@@ -121,16 +126,212 @@ def run_muse(args: list[str], account: int = 1, capture: bool = False, echo: boo
             "MUSE_NO_UPDATE_CHECK": "1",
             "PYTHONIOENCODING": "utf-8",
         }
-        if not capture:
-            return subprocess.run([*command, *args], env=env, timeout=timeout).returncode, ""
-        r = subprocess.run([*command, *args], env=env, capture_output=True, text=True, encoding="utf-8", errors="replace",
-                           timeout=timeout)
-        out = (r.stdout or "") + (r.stderr or "")
-        if echo and out.strip():
-            print(out.rstrip())
-        return r.returncode, out
+
+        def run(args: list[str], capture: bool = False, echo: bool = True) -> tuple[int, str]:
+            if not capture:
+                return subprocess.run([*command, *args], env=env, timeout=timeout).returncode, ""
+            r = subprocess.run([*command, *args], env=env, capture_output=True, text=True, encoding="utf-8",
+                               errors="replace", timeout=timeout)
+            out = (r.stdout or "") + (r.stderr or "")
+            if echo and out.strip():
+                print(out.rstrip())
+            return r.returncode, out
+
+        yield run
     finally:
         shutil.rmtree(home, ignore_errors=True)
+
+
+def run_muse(args: list[str], account: int = 1, capture: bool = False, echo: bool = True) -> tuple[int, str]:
+    """用第 account 個帳號跑一個 muse-cli 指令；capture 時把輸出收起來一起回傳（echo 時也照樣印出來）"""
+    with muse_session(account) as run:
+        return run(args, capture, echo)
+
+
+# 畫好的檔案是不是「這次」要求的（#18）。
+# muse-cli 的 send --download 會把傳出去之後、對話裡出現的每個檔案都下載下來。同一個 Muse 帳號同時在別的地方用
+# （網頁、手機、別的程式）時，別人要的圖也會一起下載。檔名分不出來：Muse 會自己幫圖取名，
+# 這次畫的可能叫 sticker-alarm-clock.webp，別的地方畫的也可能叫 media-generation-….webp。
+# 所以畫完再讀一次對話紀錄（history --raw），照對話的前後關係認出哪些檔案是回覆這次的訊息（2026-12 實測的樣子）：
+# - 我們傳的那句話（內容一樣的最後一則 message.user）帶著「這一輪」的代號（metadata.root_message_execution_id），
+#   Muse 這一輪的回覆（message.assistant）也帶著同一個代號，還有開始（started_at_ms）、寫完（display_text_updated_at_ms）的時間。
+# - Muse 還在忙的時候又收到一句話，會把它併進正在做的那一輪一起回（那句話沒有自己的代號，回覆說「先補上剛才的…」）。
+# - 圖片是另外一則事件（delta.presentation），沒有帶代號；它出現在同一輪回覆開始到寫完之間。
+#   所以：在哪一輪回覆的時間裡出現，就算哪一輪的；都不在的話，算它前面最近一則使用者訊息那一輪的。
+# - 一輪只回我們這句話：這一輪的圖都是我們的。一輪回了好幾句話：用圖的說明文字（Muse 寫的，像「白色盤子上一顆紅蘋果」）
+#   跟每句話比，最像我們這句的才算（比的是兩個字一組，大家都有的字不算）。分不出來就不算，寧可換下一個帳號再畫。
+# 讀不到、認不出我們傳的那句話時，照舊把下載到的全部當成結果（寧可多一張，不要把畫好的圖丟掉）。
+# kit 自己的指令不會同時送到同一個帳號（runner.py 的帳號鎖），會遇到這些多半是使用者同時在網頁或手機上用 Muse。
+_SANDBOX = re.compile(r"sandbox://[^\s)\]\"'>]+")
+_SLACK_MS = 1500  # 回覆的時間前後各多算一點
+
+
+def _norm(path: str) -> str:
+    """同一個檔案可能寫成 sandbox://workspace/… 或 https://…/media/raw/workspace/…：都變成 workspace/…"""
+    p = urllib.parse.unquote(path.split("?", 1)[0])
+    return re.sub(r"^sandbox://|^.*?/media/raw/", "", p)
+
+
+def _payload(ev: dict) -> dict:
+    p = ev.get("payload")
+    return p if isinstance(p, dict) else {}
+
+
+def _seq(ev: dict) -> int:
+    return ev.get("seq") or _payload(ev).get("seq") or 0
+
+
+def _when(ev: dict) -> int | None:
+    return ev.get("occurred_at_ms") or _payload(ev).get("occurred_at_ms")
+
+
+def _turn(ev: dict) -> str | None:
+    md = _payload(ev).get("metadata")
+    return md.get("root_message_execution_id") if isinstance(md, dict) else None
+
+
+def _said(ev: dict) -> str:
+    p = _payload(ev)
+    return (p.get("content") or p.get("display_text") or ev.get("display_text") or "").strip()
+
+
+def _event_files(ev: dict) -> set[str]:
+    """一則事件帶的檔案（跟 muse-cli 下載時找的地方一樣），_norm 過的路徑"""
+    p = _payload(ev)
+    found = set()
+
+    def add(item):
+        if isinstance(item, str):
+            item = {"path": item}
+        if not isinstance(item, dict) or item.get("missing"):
+            return
+        path = item.get("path") or (item.get("variants") or {}).get("original")
+        if isinstance(path, str) and (path.startswith("sandbox://") or "/media/raw/" in path):
+            found.add(_norm(path))
+
+    data = p.get("data") if isinstance(p.get("data"), dict) else {}
+    for val in data.values():
+        if isinstance(val, list):
+            for item in val:
+                add(item)
+        elif isinstance(val, dict):
+            add(val)
+    for src in (ev.get("resources"), p.get("resources")):
+        for item in src or []:
+            add(item)
+    for text in (p.get("fallback_text"), data.get("fallback_text"), p.get("display_text"), p.get("content")):
+        if isinstance(text, str):
+            for m in _SANDBOX.findall(text):
+                add(m)
+    return found
+
+
+def _captions(ev: dict) -> str:
+    """圖的說明文字（Muse 寫的）"""
+    p = _payload(ev)
+    data = p.get("data") if isinstance(p.get("data"), dict) else {}
+    texts = [p.get("display_text") or ev.get("display_text") or ""]
+    for val in data.values():
+        for item in val if isinstance(val, list) else [val]:
+            if isinstance(item, dict) and isinstance(item.get("label"), str):
+                texts.append(item["label"])
+    return " ".join(t for t in texts if isinstance(t, str))
+
+
+def _pairs(text: str) -> set[str]:
+    """兩個字一組（不算空白、標點）：「紅蘋果」→ {紅蘋, 蘋果}"""
+    s = re.sub(r"[\W_]+", "", text.lower())
+    return {s[i:i + 2] for i in range(len(s) - 1)}
+
+
+def own_files(events: list, sent: str) -> set[str] | None:
+    """對話紀錄（history --raw 的 chat_events）裡，回覆 sent 這句話的檔案（_norm 過的路徑）。
+    找不到我們傳的那句話就回傳 None（認不出來）。規則見上面的說明。"""
+    evs = sorted((e for e in events if isinstance(e, dict)), key=_seq)
+    users = [e for e in evs if e.get("event_name") == "message.user"]
+    mine = [u for u in users if _said(u) == sent.strip()]
+    if not mine:
+        return None
+    me = mine[-1]
+    replies = [e for e in evs if e.get("event_name") == "message.assistant" and _turn(e)]
+
+    def answered_in(u: dict) -> str | None:
+        """這句話是哪一輪回的：自己的代號；沒有的話（併進正在做的那一輪）是它後面第一則回覆的那一輪"""
+        return _turn(u) or next((_turn(r) for r in replies if _seq(r) > _seq(u)), None)
+
+    windows = []  # (開始, 寫完, 哪一輪)
+    for r in replies:
+        p = _payload(r)
+        start = (p.get("metadata") or {}).get("started_at_ms") or _when(r)
+        end = p.get("display_text_updated_at_ms") or r.get("display_text_updated_at_ms") or start
+        if start:
+            windows.append((start - _SLACK_MS, max(end or start, start) + _SLACK_MS, _turn(r)))
+
+    def turn_of(e: dict) -> str | None:
+        """這則事件（圖）是哪一輪的"""
+        if _turn(e):
+            return _turn(e)
+        t = _when(e)
+        inside = [w for w in windows if t and w[0] <= t <= w[1]]
+        if inside:
+            return max(inside, key=lambda w: w[0])[2]
+        before = [u for u in users if _seq(u) < _seq(e)]
+        return answered_in(before[-1]) if before else None
+
+    my_turn = answered_in(me)
+    if my_turn is None:  # 紀錄的格式變了、沒有代號：算它前面最近一則使用者訊息的
+        files = set()
+        for e in evs:
+            before = [u for u in users if _seq(u) < _seq(e)]
+            if _seq(e) > _seq(me) and before and before[-1] is me:
+                files |= _event_files(e)
+        return files
+    together = [u for u in users if u is not me and answered_in(u) == my_turn]  # 跟我們併在同一輪回的話
+    shared = set.intersection(*(_pairs(_said(u)) for u in [me, *together])) if together else set()
+    files = set()
+    for e in evs:
+        if _seq(e) <= _seq(me):
+            continue
+        got = _event_files(e)
+        if not got or turn_of(e) != my_turn:
+            continue
+        if together:
+            caption = _pairs(_captions(e))
+            score = {id(u): len(caption & (_pairs(_said(u)) - shared)) for u in [me, *together]}
+            if score[id(me)] <= max(score[id(u)] for u in together):
+                continue
+        files |= got
+    return files
+
+
+def _json_in(out: str, want) -> object | None:
+    """muse-cli 的輸出裡第一個 want(物件) 為真的 JSON（前後可能有別的字，例如下載進度）"""
+    dec = json.JSONDecoder()
+    for m in re.finditer(r"[\[{]", out or ""):
+        try:
+            obj, _ = dec.raw_decode(out, m.start())
+        except ValueError:
+            continue
+        if want(obj):
+            return obj
+    return None
+
+
+def _fetched(out: str, folder: Path) -> list[tuple[str | None, Path]]:
+    """send --download 這次下載到 folder 的檔案：[(Muse 那邊的路徑, 本機檔案)]。
+    讀不懂 muse-cli 的輸出時，改成 folder 裡全部的檔案（路徑不知道：None）。"""
+    sent = _json_in(out, lambda o: isinstance(o, dict) and "sent" in o)
+    if sent is None:
+        return [(None, f) for f in sorted(folder.iterdir()) if f.is_file()]
+    got, seen = [], set()
+    for row in sent.get("downloads") or []:
+        if not isinstance(row, dict) or row.get("error") or not row.get("file"):
+            continue
+        f = Path(row["file"])
+        if f.is_file() and f not in seen:
+            seen.add(f)
+            got.append((row.get("path"), f))
+    return got
 
 
 def asleep(out: str) -> bool:
@@ -148,10 +349,13 @@ class Muse(Service):
     login_step_first = "在 Muse 分頁登入 muse.ai"
     login_step_more = "在 Muse 分頁登入「另一個」Muse 帳號（沒有第 {n} 個 Muse 帳號就跳過）"
 
-    def wake(self, account: int, say) -> None:
-        """叫醒這個帳號在 Muse 的主機，等它開好"""
+    def wake(self, account: int, say, run=None) -> None:
+        """叫醒這個帳號在 Muse 的主機，等它開好（run：已經讀好登入狀態的 muse_session）"""
         say(f"{self.label(account)}：Muse 的主機在睡，叫醒它（大約等半分鐘）…")
-        run_muse(["wake"], account, capture=True, echo=False)
+        if run:
+            run(["wake"], capture=True, echo=False)
+        else:
+            run_muse(["wake"], account, capture=True, echo=False)
         time.sleep(30)
 
     def check(self, account: int, say=print) -> Check:
@@ -167,14 +371,37 @@ class Muse(Service):
         return Check("fail", out.strip().splitlines()[-1] if out.strip() else "讀不到狀態")
 
     def _ask(self, account: int, text: str, out_dir: Path, wait: int, say) -> tuple[list[Path], str]:
-        """傳一句話給 Muse、等它回覆，把它做出來的檔案存進 out_dir。回傳 (新檔案, muse-cli 的輸出)"""
-        before = set(out_dir.iterdir())
-        send = ["send", text, "--wait", str(wait), "--download", str(out_dir)]
-        code, out = run_muse(send, account, capture=True, echo=not self.quiet)
-        if not (set(out_dir.iterdir()) - before) and asleep(out):
-            self.wake(account, say)
-            code, out = run_muse(send, account, capture=True, echo=not self.quiet)
-        return sorted(set(out_dir.iterdir()) - before), out
+        """傳一句話給 Muse、等它回覆，把它這次做出來的檔案存進 out_dir。回傳 (新檔案, muse-cli 的輸出)。
+        先下載到 out_dir 裡的暫存資料夾（.muse-…），認出哪些是回覆這句話的（own_files），只把那些搬進 out_dir；
+        別的（同一個帳號在別的地方要的圖）跟暫存資料夾一起刪掉，不會出現在 img（#18）。"""
+        tmp = Path(tempfile.mkdtemp(prefix=".muse-", dir=out_dir))
+        try:
+            with muse_session(account) as run:
+                send = ["send", text, "--wait", str(wait), "--download", str(tmp)]
+                _, out = run(send, capture=True, echo=not self.quiet)
+                got = _fetched(out, tmp)
+                if not got and asleep(out):
+                    self.wake(account, say, run)
+                    _, out = run(send, capture=True, echo=not self.quiet)
+                    got = _fetched(out, tmp)
+                if got:
+                    got = self._only_this_turn(run, text, got)
+            return move_into(sorted(f for _, f in got), out_dir), out
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+    @staticmethod
+    def _only_this_turn(run, text: str, got: list[tuple[str | None, Path]]) -> list[tuple[str | None, Path]]:
+        """只留回覆 text 這一輪的檔案；讀不到對話紀錄、認不出來時全部留著"""
+        try:
+            _, hist = run(["history", "--raw", "--limit", "50"], capture=True, echo=False)
+        except (subprocess.SubprocessError, OSError):
+            return got
+        d = _json_in(hist, lambda o: isinstance(o, dict) and "chat_events" in o)
+        mine = own_files(d["chat_events"], text) if d and isinstance(d["chat_events"], list) else None
+        if mine is None:
+            return got
+        return [(path, f) for path, f in got if path is None or _norm(path) in mine]
 
     def draw(self, account: int, prompt: str, out_dir: Path, say) -> Result:
         say(f"{self.label(account)} 畫圖中，{self.draw_wait}…")

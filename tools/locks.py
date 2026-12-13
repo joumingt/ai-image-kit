@@ -8,8 +8,9 @@ from pathlib import Path
 
 
 @contextlib.contextmanager
-def file_lock(path: Path, wait: float = 5, required: bool = False):
-    """鎖住 path（最多等 wait 秒）。拿到鎖 yield True；等不到時 required 就丟 TimeoutError，否則 yield False 照樣做"""
+def file_lock(path: Path, wait: float = 5, required: bool = False, on_wait=None):
+    """鎖住 path（最多等 wait 秒）。拿到鎖 yield True；等不到時 required 就丟 TimeoutError，否則 yield False 照樣做。
+    on_wait：別人鎖著、要開始等的時候呼叫一次（例如跟使用者說在排隊）"""
     try:
         import msvcrt
     except ImportError:  # 不是 Windows：沒有其他程式會搶
@@ -34,6 +35,9 @@ def file_lock(path: Path, wait: float = 5, required: bool = False):
             except OSError:
                 if time.time() >= deadline:
                     break
+                if on_wait:
+                    on_wait()
+                    on_wait = None
                 time.sleep(0.05)
         if not locked and required:
             raise TimeoutError(f"等不到鎖：{path}")

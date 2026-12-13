@@ -3,6 +3,8 @@
 服務本身只管「用第 n 個帳號做一次」；換帳號、記錄誰用完了、印給使用者看的共同訊息，都在 runner.py。
 使用者看得到的字一律白話（不要出現 cookie、token、CLI、API）。
 """
+import os
+import shutil
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -91,3 +93,34 @@ class Service:
 
     def no_account_text(self) -> str:
         return f"{self.name} 沒有可以用的帳號：{login_hint()}"
+
+def same_file(a: Path, b: Path) -> bool:
+    try:
+        return a.stat().st_size == b.stat().st_size and a.read_bytes() == b.read_bytes()
+    except OSError:
+        return False
+
+
+def move_into(files: list[Path], out_dir: Path) -> list[Path]:
+    """把檔案從暫存資料夾搬進 out_dir（通常是 img），回傳搬進去的（新的）檔案。
+    已經有同名、內容也一樣的就不搬（Muse 的回覆有時會帶上同一個對話裡之前的圖）；
+    同名但內容不一樣（例如 Gemini 用時間當檔名）就加 -2、-3，不蓋掉別的檔案。"""
+    moved = []
+    for src in files:
+        dest, k = out_dir / src.name, 1
+        while dest.exists():
+            if same_file(src, dest):
+                break
+            k += 1
+            dest = out_dir / f"{src.stem}-{k}{src.suffix}"
+        if dest.exists():
+            continue
+        try:
+            os.replace(src, dest)
+        except OSError:
+            try:
+                shutil.move(str(src), str(dest))
+            except OSError:
+                continue
+        moved.append(dest)
+    return moved

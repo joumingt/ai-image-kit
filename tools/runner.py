@@ -9,8 +9,8 @@ step 是給程式看的進度（視窗程式用來標出正在用哪個帳號、
   step("ok", n, 2, files=[檔案])：第 2 張畫好了（已經搬進 img）；
   step("gave_up", None, 2, why=原因)：第 2 張每個帳號都試過了、沒畫出來（其他張可能有畫好）
 """
+import contextlib
 import math
-import os
 import re
 import shutil
 import tempfile
@@ -19,9 +19,11 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from accounts import (account_groups, account_order, accounts, disabled, enabled_accounts, last_usage_try, load_state,
-                      login_hint, mark_spent, mark_used, note_usage_failed, record_login, save_usage)
+from accounts import (account_groups, accounts, disabled, enabled_accounts, last_usage_try, load_state,
+                      login_hint, mark_spent, mark_used, note_usage_failed, profile, record_login, save_usage)
+from locks import file_lock
 from services import SERVICES, NotLoggedIn, NotReady, Result, Service
+from services.base import move_into
 import updater
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -64,6 +66,38 @@ def _no_step(kind: str, account: int | None = None, item: int | None = None, **e
     pass
 
 
+# 同一個服務的同一個帳號，一次只做一件事：另一個 kit 指令、視窗、別的專案的 AI（MCP）同時要畫時排隊。
+# Muse 同時收到兩句話會併成一輪回覆，圖會混在一起（#18）；chrome_login.py 的鎖只管讀登入狀態那幾秒，不夠。
+# 鎖檔在帳號的專用 Chrome 身分旁邊（.ai-chrome-2.muse.lock），程式結束 Windows 會自己放開。
+WAIT_OTHER = 15 * 60  # 最多等別人多久（做影片最久大約 10 分鐘）；等不到也照做，不要整個卡住
+
+
+def _account_lock(svc: Service, n: int) -> Path:
+    folder = profile(n)
+    return folder.with_name(f"{folder.name}.{svc.key}.lock")
+
+
+def busy_elsewhere(svc: Service, n: int) -> bool:
+    """別的程式現在正在用這個服務的這個帳號嗎"""
+    with file_lock(_account_lock(svc, n), wait=0) as got:
+        return not got
+
+
+@contextlib.contextmanager
+def _working(svc: Service, n: int, say):
+    """用這個帳號做事的這段時間鎖住它；別的程式正在用就等它做完"""
+    def queued():
+        say(f"{svc.label(n)} 正在做別的（另一個指令、視窗或別的專案正在用它），等它做完…")
+    with file_lock(_account_lock(svc, n), wait=WAIT_OTHER, on_wait=queued):
+        yield
+
+
+def _free_first(svc: Service, numbers: list[int]) -> list[int]:
+    """別的程式正在用的帳號排到後面（先用空著的，都不行才排隊等它）"""
+    busy = [n for n in numbers if busy_elsewhere(svc, n)]
+    return [n for n in numbers if n not in busy] + busy
+
+
 def _give_up(svc: Service, video: bool, tried: bool, say, step) -> None:
     """一個帳號都沒做出來：說清楚是沒有帳號、都停用了、還是每個帳號都試過了"""
     if not tried and accounts() and not enabled_accounts():
@@ -80,6 +114,7 @@ def _give_up(svc: Service, video: bool, tried: bool, say, step) -> None:
 def make(svc: Service, prompt: str, say=print, out_dir: Path = IMG, retry: bool = True,
          job: str = "draw", step=_no_step) -> tuple[int, list[Path]]:
     """照 accounts.account_order 的順序試帳號（有剩的輪流用；job="video" 是做影片），失敗就換下一個，成功就停。
+    別的程式正在用的帳號先跳過，空著的都不行才排隊等它（_working）。
     回傳 (結束代碼, 新檔案)。
     全部失敗、而且有帳號不是因為額度用完（可能是網站改版、工具要更新）：先看工具有沒有新版，換好就再做一次（retry）。
     影片的次數跟畫圖分開算：影片用完不會讓這個帳號不能畫圖（用完的紀錄記在「服務:video」）。"""
@@ -92,10 +127,12 @@ def make(svc: Service, prompt: str, say=print, out_dir: Path = IMG, retry: bool 
     out_dir.mkdir(exist_ok=True)
     refresh_stale(svc, say)
     tried = failed = False
-    for n in account_order(svc.key, spent_key):
+    first, last = account_groups(svc.key, spent_key)
+    for n in _free_first(svc, first) + _free_first(svc, last):
         step("start", n)
         try:
-            result = (svc.video if video else svc.draw)(n, prompt, out_dir, say)
+            with _working(svc, n, say):
+                result = (svc.video if video else svc.draw)(n, prompt, out_dir, say)
         except NotReady as e:
             if isinstance(e, NotLoggedIn):  # 記下來：下次排到最後，不再先試它
                 record_login(svc.key, n, False)
@@ -145,38 +182,6 @@ class Piece:
 def _reason(message: str) -> str:
     """「Muse 帳號 2：沒有收到圖，換下一個帳號試試」→「Muse 帳號 2：沒有收到圖」（最後說沒畫出來的原因時用）"""
     return re.sub(r"，換下一個帳號.*$", "", message or "")
-
-
-def _same_file(a: Path, b: Path) -> bool:
-    try:
-        return a.stat().st_size == b.stat().st_size and a.read_bytes() == b.read_bytes()
-    except OSError:
-        return False
-
-
-def _move_into(files: list[Path], out_dir: Path) -> list[Path]:
-    """把一張的檔案從它自己的暫存資料夾搬進 img，回傳搬進去的（新的）檔案。
-    img 裡已經有同名、內容也一樣的就不搬（Muse 的回覆有時會帶上同一個對話裡之前的圖：畫一張時會因為檔案已經有了而略過）；
-    同名但內容不一樣（例如 Gemini 用時間當檔名）就加 -2、-3，不蓋掉別的檔案。"""
-    moved = []
-    for src in files:
-        dest, k = out_dir / src.name, 1
-        while dest.exists():
-            if _same_file(src, dest):
-                break
-            k += 1
-            dest = out_dir / f"{src.stem}-{k}{src.suffix}"
-        if dest.exists():
-            continue
-        try:
-            os.replace(src, dest)
-        except OSError:
-            try:
-                shutil.move(str(src), str(dest))
-            except OSError:
-                continue
-        moved.append(dest)
-    return moved
 
 
 def make_many(svc: Service, prompts: list[str], say=print, out_dir: Path = IMG, retry: bool = True,
@@ -269,7 +274,10 @@ def _schedule(svc: Service, pieces: list[Piece], out_dir: Path, video: bool, spe
         for group in account_groups(svc.key, spent_key):
             left = [n for n in group if n not in dead and n not in piece.tried]
             if left:  # 可以先用的帳號還有沒試過的：等它們空下來，不先拿用完的、沒登入的同時畫
-                return next((n for n in left if n not in busy), None)
+                free = [n for n in left if n not in busy]
+                if not free:
+                    return None
+                return next((n for n in free if not busy_elsewhere(svc, n)), free[0])  # 都被別的程式用著：排隊等
         return 0
 
     def work(piece: Piece, n: int) -> None:
@@ -281,7 +289,8 @@ def _schedule(svc: Service, pieces: list[Piece], out_dir: Path, video: bool, spe
             tmp = Path(tempfile.mkdtemp(prefix=".drawing-", dir=out_dir))
             step("start", n, piece.index)
             try:
-                result = (svc.video if video else svc.draw)(n, piece.prompt, tmp, lambda msg: say(tag + msg))
+                with _working(svc, n, lambda msg: say(tag + msg)):
+                    result = (svc.video if video else svc.draw)(n, piece.prompt, tmp, lambda msg: say(tag + msg))
             except NotReady as e:
                 if isinstance(e, NotLoggedIn):
                     record_login(svc.key, n, False)
@@ -309,7 +318,7 @@ def _schedule(svc: Service, pieces: list[Piece], out_dir: Path, video: bool, spe
                 running -= 1
                 tried_any = tried_any or outcome != "skip"
                 if outcome == "ok" and result is not None:
-                    piece.files = _move_into(result.files, out_dir)
+                    piece.files = move_into(result.files, out_dir)
                     if piece.files:
                         step("ok", n, piece.index, files=[str(f) for f in piece.files])
                     else:
