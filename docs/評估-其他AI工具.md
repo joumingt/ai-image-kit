@@ -19,7 +19,7 @@
 
 | 候選 | 服務 | ★／最近更新／授權 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 結論 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| [image-use](https://github.com/leeguooooo/image-use) | ChatGPT | 424★／12/12／MIT | ✓ | ✓ 天天更新、有 CI、Windows 有修過 | 圖 ✓、影片 ✗ | ✗ 只認得「用完了」的訊息 | △ | △ | △ | **有條件合格**：先驗證登入 |
+| [image-use](https://github.com/leeguooooo/image-use) | ChatGPT | 424★／12/12／MIT | ✓ | ✓ 天天更新、有 CI、Windows 有修過 | 圖 ✓、影片 ✗ | ✗ 只認得「用完了」的訊息 | △ | △ | △ | 有條件合格 → **驗證後先不接**（#17，見下面） |
 | [codex-imagegen-cli](https://github.com/jdmnk/codex-imagegen-cli) | ChatGPT | 50★／11/23／Apache-2.0 | ✓ | △ 人少 | 圖 | ✗ | △ | △ 要 codex login | △ | 跟 image-use 同一條路，比較少人用 |
 | [gpt-image-cli](https://github.com/hffmnnj/gpt-image-cli)、fuckinggen | ChatGPT | 0★ | ✓ | ✗ | 圖 | ✗ | △ | △ | ？ | 不收 |
 | [grok-cli（Moore）](https://github.com/Moore-developers/grok-cli) | Grok | 52★／8/13／MIT | ✓ | ✗ 人少 | 圖 ✓ 影片 ✓ | △ 有 usage | △ | △ OAuth | △ | 觀察中 |
@@ -41,6 +41,37 @@
 - README 寫明：打的是沒有公開的內部端點，OpenAI 隨時可能改；不要拿訂閱去做公開的畫圖服務。懶人包是使用者自己用自己的帳號，風險跟 Muse、Gemini 差不多。
 - 沒有影片（Sora 沒有這類工具）。
 
+## ChatGPT（image-use）驗證結果（#17）
+
+2026-12-13 驗證：讀了 image-use 0.35.2 和 chrome-use 1.5.310 的程式碼和說明。**沒有執行**（要在使用者電腦裝兩個第三方程式去操作已經登入的 Chrome，
+也要使用者的 ChatGPT 帳號），所以下面是「照程式碼看」的結果。
+
+**codex 畫法：不收。** `~/.codex/auth.json` 只能用官方 Codex CLI 的 `codex login` 產生。懶人包自己在專用 Chrome 跑那個 OAuth 流程，
+等於假裝成 Codex 程式去登入，不做。這條也要付費方案、每張圖都扣 Codex 額度。
+
+**web 畫法：技術上大概可以，但先不接。**
+
+- 可以不用擴充功能：chrome-use 的 `--profile <資料夾>` 會自己用那個 Chrome 身分開一個 Chrome 來操作，
+  跟懶人包讀登入狀態用的是同一種方式（專用身分、遠端偵錯），不會碰到使用者平常的 Chrome。
+  image-use 會把 `--profile` 傳給 chrome-use；它在 Windows 上不會自己找 Chrome 身分（只認得 macOS、Linux 的資料夾），所以要由懶人包傳專用身分的路徑。
+- 擴充功能那條路比較麻煩：每個帳號要手動到 Chrome 線上應用程式商店按一次安裝，還要在登錄檔（HKCU，不用管理員）登記 native messaging；公司電腦常擋擴充功能。
+
+先不接的原因：
+
+1. **要多裝、多維護兩個第三方程式**：chrome-use（Rust 執行檔，幾乎每天一版）和 image-use（一個 7000 多行的 Python 檔，也是天天更新）。
+   自動更新、先試用才換，都要再多做兩套；兩個任何一個改壞，ChatGPT 就不能畫。
+2. **每畫一張都會跳出一個看得到的 Chrome 視窗**：不能藏起來（無頭模式會被 Cloudflare 擋），畫圖的一兩分鐘使用者不能碰它；那個帳號的專用 Chrome 也要讓給它。
+   這對沒有程式背景的使用者很容易誤會、誤關。
+3. **不能同時畫**：image-use 一台電腦同時只開一個 chatgpt.com 視窗（它自己的鎖），好幾個 ChatGPT 帳號也只能排隊，跟 #16 的「分給不同帳號同時畫」不合。
+4. **會改到使用者的 ChatGPT 帳號**：它會在帳號裡建一個叫「imagegen」的專案來放畫圖的對話。
+5. **讀不到剩多少**：`kit status` 只能顯示「看不到剩多少」；免費帳號一天能畫的張數很少，用完的時間也看不到，挑帳號、換帳號只能等被擋才知道。
+
+換來的是一個讀不到剩多少、不能同時畫、每張都要開視窗的服務，維護成本比好處大。
+
+**什麼情況再考慮**：使用者真的需要 ChatGPT 的圖（例如 Muse、Gemini 都畫不出想要的），或 image-use 出現不用開視窗的網頁畫法，
+或有比較多人用、能讀剩多少的工具出現。到時候先在一個帳號實測（使用者在專用 Chrome 登入 ChatGPT、同意裝這兩個程式），過了才做 #17 列的那些
+（`tools/services/chatgpt.py`、`kit login` 的 ChatGPT 分頁、`kit setup`、自動更新、視窗、說明）。
+
 ## Grok
 
 - 兩個工具功能都很合（圖、影片，grokcli 還讀得到剩多少），登入是 xAI 的 OAuth（打開瀏覽器登入，不用貼東西）。
@@ -49,6 +80,7 @@
 
 ## 結論
 
-- **ChatGPT（image-use）**：開票，先做可行性驗證（兩種登入哪一種能配合專用 Chrome、多帳號），能做才接進來，不能就在票裡寫清楚為什麼。
+- **ChatGPT（image-use）**：#17 驗證過了，**先不接**：codex 要官方 CLI 登入；web 每張都要開看得到的 Chrome 視窗、不能同時畫、讀不到剩多少，
+  還要多維護兩個天天更新的工具。什麼情況再考慮見上面「驗證結果」。
 - **Grok**：先不做，半年後重查。
 - 其他：不收（停了、封存、要架伺服器或要貼 sessionid）。
