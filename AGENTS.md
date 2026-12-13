@@ -145,6 +145,19 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/kit.ps1 <指令> [參�
   - 不要自己去刪 `%USERPROFILE%\.ai-chrome-*` 資料夾，一定透過 `kit accounts remove`。
 - 移除後編號會空出來，下次 `kit login new` 會先用那個空號。
 
+## 使用者想在「別的專案」也叫 AI 畫圖時
+
+使用者說「讓別的專案也能用懶人包畫圖」「我在其他資料夾也想叫你畫圖」：
+
+1. 執行 `kit mcp setup`：把懶人包的 MCP 服務登記到這台電腦的 Claude Code 和 OpenCode（使用者層級，每個專案都看得到）。
+   把它印出來的結果轉述給使用者，並請他**把已經開著的 Claude Code／OpenCode 關掉再開**。
+2. 跟他說：之後在別的專案說「用懶人包畫一張…」，那邊的 AI 會用懶人包的工具（畫圖 `draw_image`、做影片 `make_video`、查剩多少 `check_quota`、
+   列出帳號 `list_accounts`）。挑帳號、換帳號都跟這裡一樣；圖存在懶人包的 `img/`，也可以叫它複製一份到那個專案的資料夾。
+3. 其他支援 MCP 的 AI（Cursor、Codex、Gemini CLI…）：執行 `kit mcp`，把印出來的那段設定加進那個 AI 的 MCP 設定。
+- 說「OpenCode 的設定裡有註解，沒有改它」：照印出來的那段，幫他加進 OpenCode 的設定檔（保留原本的內容，加在 `mcp` 底下）。
+- 懶人包搬到別的資料夾、或 uv 重新裝過：再執行一次 `kit mcp setup`。要拿掉：`kit mcp remove`。
+- 看登記了沒：`kit mcp`。登記、拿掉都只動 Claude Code、OpenCode 自己的設定，不會改到別的東西（OpenCode 的設定檔改之前會留一份 `.ai-image-kit.bak`）。
+
 ## 使用者問「還剩多少」「哪個帳號還能用」時
 
 1. 先跟使用者說「查一下每個帳號還剩多少，一個帳號大約 15 秒」，再執行 `kit status`。
@@ -186,6 +199,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/kit.ps1 <指令> [參�
 - 這台電腦能不能用（裝不起來、公司電腦）：`kit doctor`（`--json` 給程式讀）
 - 打開「AI 畫圖」視窗（畫圖、做影片、帳號）：`kit app`；重新建立桌面圖示：`kit shortcut`
 - 有沒有新版：`kit update`（平常每天自動看一次，不用叫）；現在的版本：`kit version`
+- 讓別的專案的 AI 也能用懶人包畫圖：`kit mcp setup`（看登記了沒：`kit mcp`；拿掉：`kit mcp remove`）
 
 ## 不要做的事
 

@@ -50,7 +50,9 @@ from accounts import (MAX_ACCOUNTS, accounts, disabled, display, enabled_account
                       last_login, load_state, name_of, next_free, remaining, remove_account, set_disabled, set_name,
                       spent_until)
 from chrome_login import LoginError, chrome_policy_block, find_chrome, open_window  # noqa: E402
+from kitrun import NO_WINDOW, run_kit, stream_kit  # noqa: E402
 from locks import file_lock  # noqa: E402
+from prompting import MAX_PROMPT, SHAPES, shape_prompt  # noqa: E402
 from services import SERVICES, get  # noqa: E402
 
 TOOLS = Path(__file__).resolve().parent
@@ -66,7 +68,6 @@ PORT = 47820                             # 先試這個 port（被占用就隨�
 REFRESH_AFTER = 10 * 60                  # 打開視窗時，超過 10 分鐘沒讀的帳號重新讀一次
 REFRESH_EVERY = 30 * 60                  # 視窗一直開著：每 30 分鐘再看一次
 IDLE_EXIT = 180                          # 3 分鐘沒有收到畫面的消息（視窗不在了）就結束
-NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 TYPES = {".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8",
          ".webp": "image/webp", ".png": "image/png", ".ico": "image/x-icon", ".svg": "image/svg+xml"}
 CSP = ("default-src 'self'; img-src 'self' data: blob:; media-src 'self'; style-src 'self'; script-src 'self'; "
@@ -75,10 +76,6 @@ MEDIA = {".webp": "image/webp", ".png": "image/png", ".jpg": "image/jpeg", ".jpe
          ".mp4": "video/mp4", ".m4v": "video/mp4", ".webm": "video/webm", ".mov": "video/quicktime"}
 VIDEO = {".mp4", ".m4v", ".webm", ".mov"}
 WORKS = 8                                # 「最近的作品」最多幾個
-SHAPES = {"16:9": "橫式 16:9", "9:16": "直式 9:16", "1:1": "方形 1:1"}
-# 描述裡有這些字＝使用者要畫面裡有字，就不加「畫面裡不要有文字和商標」（AGENTS.md 的規則）
-TEXT_WORDS = ("文字", "字樣", "字幕", "寫著", "寫上", "標題", "標語", "書法", "招牌", "海報", "商標", "logo", "text",
-              "「", "『", '"', "“")
 JOB_WORDS = {
     # fail＝（標題, 說明）
     "draw": {"doing": "畫圖中", "made": "畫出來",
@@ -94,31 +91,6 @@ JOB_WORDS = {
 
 
 # ---------- 跑 kit 指令 ----------
-
-def kit_command(args: list[str]) -> list[str] | None:
-    """跟 AI 一樣的方式跑 kit.py（照 pins.txt 的版本）；找不到 uv 回 None"""
-    uv = updater.find_uv()
-    return [uv, "run", "-q", *updater.pin_args(), str(updater.KIT), *args] if uv else None
-
-
-def kit_env(**extra: str) -> dict:
-    env = {k: v for k, v in os.environ.items() if k != "VIRTUAL_ENV"}  # 這支自己的環境，不要傳給 kit.py
-    env.update(PYTHONIOENCODING="utf-8", PYTHONUTF8="1", **extra)
-    return env
-
-
-def run_kit(args: list[str], timeout: float) -> tuple[int, str, str]:
-    """跑 kit.py、不跳黑色視窗，等它做完。回傳 (結束代碼, 輸出, 錯誤輸出)"""
-    cmd = kit_command(args)
-    if not cmd:
-        return -1, "", "找不到 uv：請跟 AI 說「幫我設定」"
-    try:
-        r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout,
-                           env=kit_env(), stdin=subprocess.DEVNULL, creationflags=NO_WINDOW, cwd=str(ROOT))
-        return r.returncode, r.stdout or "", r.stderr or ""
-    except (OSError, subprocess.TimeoutExpired) as e:
-        return -1, "", f"{type(e).__name__}: {e}"
-
 
 def run_doctor() -> list[dict] | None:
     """kit doctor --json：每個「會讓懶人包不能用」的問題 {"problem", "fix"}；跑不起來回 None"""
@@ -149,18 +121,6 @@ def ago_text(ts: float, now: float) -> str:
 def dur_text(sec: float) -> str:
     sec = int(max(0, sec))
     return f"{sec} 秒" if sec < 60 else f"{sec // 60} 分 {sec % 60} 秒" if sec % 60 else f"{sec // 60} 分鐘"
-
-
-def shape_prompt(prompt: str, shape: str) -> str:
-    """真的送出去的描述（照 AGENTS.md）：補上比例（描述裡已經寫了比例就不加），
-    沒說要文字的話加「畫面裡不要有文字和商標」。使用者看不到這段，畫面上顯示的是他自己寫的。"""
-    text = " ".join(prompt.split()).rstrip("。，,.、 ")
-    extra = []
-    if shape in SHAPES and not re.search(r"\d+\s*[:：比]\s*\d+", text):
-        extra.append(SHAPES[shape])
-    if not any(w in text.lower() for w in TEXT_WORDS):
-        extra.append("畫面裡不要有文字和商標")
-    return "，".join([text, *extra])
 
 
 def work_file(name) -> Path | None:
@@ -503,8 +463,8 @@ class App:
         prompt = str(body.get("prompt") or "").strip()
         if not prompt:
             return {"ok": False, "error": "先寫想畫什麼" if kind == "draw" else "先寫想做什麼影片"}
-        if len(prompt) > 2000:
-            return {"ok": False, "error": "描述太長了：最多 2000 個字"}
+        if len(prompt) > MAX_PROMPT:
+            return {"ok": False, "error": f"描述太長了：最多 {MAX_PROMPT} 個字"}
         shape = str(body.get("shape") or "16:9")
         if shape not in SHAPES or (kind == "video" and shape == "1:1"):
             shape = "16:9"
@@ -545,35 +505,16 @@ class App:
         """用這個服務跑一次 kit.py draw|video，邊跑邊收進度。做出檔案回 True"""
         job.tried.append(via)
         job.final, job.quiet = "", False
-        cmd = kit_command([job.kind, "--via", via, job.sent])
-        if not cmd:
-            job.final = "crash"
-            job.tail.append("找不到 uv：請跟 AI 說「幫我設定」")
-            return False
-        proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, stdin=subprocess.DEVNULL,
-                                env=kit_env(AI_KIT_EVENTS="1"), creationflags=NO_WINDOW, cwd=str(ROOT))
-
-        def drain():
-            for raw in proc.stderr:
-                text = raw.decode("utf-8", "replace").rstrip()
-                if text:
-                    job.tail.append(text[:500])
-        threading.Thread(target=drain, daemon=True).start()
         done = False
-        for raw in proc.stdout:
-            text = raw.decode("utf-8", "replace").strip()
-            try:
-                event = json.loads(text)
-            except ValueError:
-                if text:
-                    job.tail.append(text[:500])
-                continue
-            if isinstance(event, dict):
-                with self.lock:
-                    self._event(job, event)
-                done = done or "done" in event
-        proc.wait()
-        if not done and not job.final:
+
+        def on_event(event: dict) -> None:
+            nonlocal done
+            with self.lock:
+                self._event(job, event)
+            done = done or "done" in event
+
+        code = stream_kit([job.kind, "--via", via, job.sent], on_event, job.tail.append)
+        if (code is None or not done) and not job.final:
             job.final = "crash"
         return bool(job.files)
 

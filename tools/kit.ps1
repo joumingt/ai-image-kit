@@ -17,6 +17,7 @@
 #   doctor [--json]  檢查這台電腦能不能用懶人包（公司電腦被鎖住、沒有 Chrome、網路被擋…；--json 給視窗程式讀）
 #   app              打開「AI 畫圖」視窗（新增帳號、看還剩多少；已經開著就帶到前面）
 #   shortcut         在桌面建立「AI 畫圖」圖示（setup 會自己建；圖示不見了或懶人包搬了位置再執行）
+#   mcp [setup|remove]  讓別的專案的 AI 也能用懶人包畫圖：把 MCP 服務登記到 Claude Code、OpenCode（mcp 只看登記了沒）
 #
 # 多個帳號：一個帳號一個專用的 Chrome 身分（第 1 個 %USERPROFILE%\.ai-chrome、第 2 個 .ai-chrome-2…），
 # 每個身分裡登入一組 Muse 和 Google 帳號；只有 Muse 或只有 Google 有第二個帳號也可以，另一個分頁不登入就好。
@@ -203,8 +204,9 @@ switch ($Cmd) {
   "muse" { Invoke-Kit (@("muse") + $Rest) }
   "update" { Invoke-Kit (@("update") + $Rest) }
   "version" { Invoke-Kit @("version") }
+  "mcp" { Invoke-Kit (@("mcp") + $Rest) }
   default {
-    Write-Output "用法：powershell -NoProfile -ExecutionPolicy Bypass -File tools/kit.ps1 <setup|login [N|new]|check|status|accounts|draw|gemini|video|open|muse|update|version|doctor|app|shortcut> [參數]"
+    Write-Output "用法：powershell -NoProfile -ExecutionPolicy Bypass -File tools/kit.ps1 <setup|login [N|new]|check|status|accounts|draw|gemini|video|open|muse|update|version|doctor|app|shortcut|mcp> [參數]"
     exit 0
   }
 }

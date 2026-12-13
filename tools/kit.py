@@ -14,6 +14,7 @@
   uv run tools/kit.py muse [--account N] <…>     muse-cli 的其他指令
   uv run tools/kit.py update                     現在就看懶人包、Muse 工具、Gemini 工具有沒有新版（平常每天自動在背景看一次）
   uv run tools/kit.py version                    懶人包和畫圖工具現在的版本
+  uv run tools/kit.py mcp [setup|remove]         讓別的專案的 AI 也能用懶人包畫圖（登記 MCP 服務到 Claude Code、OpenCode）
 
 服務：muse、gemini（清單在 tools/services/__init__.py）。
 
@@ -287,8 +288,13 @@ def cmd_selftest(args: list[str]) -> int:
     return {"ok": 0, "no_login": 3}.get(c.status, 1)
 
 
+def cmd_mcp(args: list[str]) -> int:
+    import mcp_setup
+    return mcp_setup.main(args)
+
+
 COMMANDS = {"draw": cmd_draw, "video": cmd_video, "check": cmd_check, "login": cmd_login, "status": cmd_status, "accounts": cmd_accounts,
-            "muse": cmd_muse, "update": cmd_update, "version": cmd_version, "selftest": cmd_selftest}
+            "muse": cmd_muse, "update": cmd_update, "version": cmd_version, "selftest": cmd_selftest, "mcp": cmd_mcp}
 QUIET = ("update", "selftest", "version")  # 自動更新自己的指令：不印更新訊息、不再開背景檢查
 
 
