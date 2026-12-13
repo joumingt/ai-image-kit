@@ -191,6 +191,22 @@
    "h": 810,
    "title": "#12 已經做好：畫圖與做影片",
    "page": "draw"
+  },
+  "n18_batch.dc.html": {
+   "x": 6820,
+   "y": 0,
+   "w": 2300,
+   "h": 1049,
+   "title": "#16 一次畫好幾張：選張數、同時畫",
+   "page": "draw"
+  },
+  "n19_batch_done.dc.html": {
+   "x": 9200,
+   "y": 0,
+   "w": 2300,
+   "h": 1049,
+   "title": "#16 一次畫好幾張：畫好了、沒畫出來的",
+   "page": "draw"
   }
  },
  "order": [
@@ -212,7 +228,9 @@
   "n15_locked.dc.html",
   "n16_draw_fail.dc.html",
   "n17_viewer.dc.html",
-  "a_draw.dc.html"
+  "a_draw.dc.html",
+  "n18_batch.dc.html",
+  "n19_batch_done.dc.html"
  ],
  "notes": {},
  "designSystems": []

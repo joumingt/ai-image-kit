@@ -119,13 +119,15 @@ def known_no_login(service: str, account: int, state: dict | None = None) -> boo
     return login.get("at", 0) >= usage.get("checked_at", 0)
 
 
-def account_order(service: str, spent_key: str | None = None) -> list[int]:
-    """畫圖時試帳號的順序（排在前面的先試，失敗就換下一個）：
+def account_groups(service: str, spent_key: str | None = None) -> tuple[list[int], list[int]]:
+    """畫圖時試帳號的順序，分成兩組：(可以先用的, 最後才試的)。排在前面的先試，失敗就換下一個：
+    可以先用的：
     1. 有剩的（20% 以上，或不知道剩多少）輪流用：最久沒用的先用（沒用過的最先），一樣就剩多的、編號小的先。
        剩多少的數字一天才重新讀一次，用「剩最多的先」會一整天都用同一個帳號，所以有剩的就輪流。
     2. 快用完的（不到 20%）：剩多的先。
+    最後才試的（別的都不行才試；一次畫好幾張時也不會先拿來同時畫）：
     3. 用完的（有用完的紀錄還沒到恢復時間，或記下的用量是 0）：最快恢復的先（全部用完也還是會試，可能已經恢復）。
-    4. 確定沒登入的（known_no_login）：最後才試，等重新登入。
+    4. 確定沒登入的（known_no_login）：最後，等重新登入。
     spent_key：「用完」另外記的名字（影片的次數跟畫圖分開算，例如 "gemini:video"），剩多少、登入、輪流還是看 service 的。"""
     state, now = load_state(), time.time()
     usage = state.get("usage", {}).get(service, {})
@@ -143,7 +145,16 @@ def account_order(service: str, spent_key: str | None = None) -> list[int]:
             low.append((-left, last, n))
         else:
             ready.append((last, -(100 if left is None else left), n))
-    return [item[-1] for group in (ready, low, spent, no_login) for item in sorted(group)]
+
+    def flat(*groups):
+        return [item[-1] for group in groups for item in sorted(group)]
+    return flat(ready, low), flat(spent, no_login)
+
+
+def account_order(service: str, spent_key: str | None = None) -> list[int]:
+    """畫一張時試帳號的順序：account_groups 的兩組接起來"""
+    first, last = account_groups(service, spent_key)
+    return first + last
 
 
 def _reset_guess(usage: dict | None, now: float) -> float | None:

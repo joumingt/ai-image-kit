@@ -6,6 +6,7 @@
 
 用法：
   uv run tools/kit.py draw [--via 服務] "描述"   畫一張圖（沒寫 --via 就用 Muse）
+  uv run tools/kit.py draw --count 4 "描述" [--and "描述2" …]   一次畫好幾張（分給不同帳號同時畫，一次最多 10 張）
   uv run tools/kit.py video [--via 服務] "描述"  做一段影片（沒寫 --via 就用第一個能做影片的服務）
   uv run tools/kit.py check                      每個帳號、每個服務有沒有登入
   uv run tools/kit.py login [N|new]              打開第 N 個帳號（new＝新增一個）的專用 Chrome 視窗讓使用者登入
@@ -20,7 +21,7 @@
 
 視窗程式（tools/app.py）跑 draw、video 時會設環境變數 AI_KIT_EVENTS=1：進度改成一行一個 JSON 印到 stdout
 （{"say": 訊息}、{"step": 種類, "account": 編號, "via": 服務}、{"notice": 自動更新的訊息}、最後 {"done": 結束代碼, "files": [檔案]}），
-其他輸出（muse-cli 的回覆這些）改印到 stderr。
+其他輸出（muse-cli 的回覆這些）改印到 stderr。一次畫好幾張時，跟某一張有關的 step 多一個 "item"（第幾張，從 1 算；種類見 runner.py）。
 """
 import json
 import os
@@ -50,23 +51,61 @@ def emit(**event) -> None:
         pass  # 視窗不在了：照樣做完，檔案還是會存進 img
 
 
-def _make(via: str, prompt: str, job: str = "draw") -> int:
+def _make(via: str, prompts: list[str], job: str = "draw") -> int:
+    """畫一張（make）或好幾張（make_many）。結束代碼：0＝都做好了、2＝做好一部分、1＝都沒有"""
     svc = get(via)
     if EVENTS is None:
-        return runner.make(svc, prompt, job=job)[0]
-    code, files = runner.make(svc, prompt, say=lambda msg: emit(say=msg), job=job,
-                              step=lambda kind, n=None: emit(step=kind, account=n, via=svc.key))
+        return runner.make_many(svc, prompts, job=job)[0]
+
+    def step(kind: str, n: int | None = None, item: int | None = None, **extra) -> None:
+        emit(step=kind, account=n, via=svc.key, **({"item": item} if item is not None else {}), **extra)
+
+    code, files = runner.make_many(svc, prompts, say=lambda msg: emit(say=msg), job=job, step=step)
     emit(done=code, files=[str(p) for p in files])
     return code
 
 
+def parse_draw(args: list[str], default_via: str) -> tuple[str, list[str]]:
+    """kit draw [--via 服務] [--count N] "描述" [--and "描述2" …] → (服務, 每一張的描述)。
+    描述裡的字用空白接起來（沒加引號也可以）；--and 隔開不同的描述；--count 是每個描述畫幾張。"""
+    via, count, prompts, words = default_via, 1, [], []
+    i = 0
+    while i < len(args):
+        arg = args[i]
+        if arg in ("--via", "--count") and i + 1 < len(args):
+            value, i = args[i + 1], i + 2
+        elif arg.startswith(("--via=", "--count=")):
+            arg, value = arg.split("=", 1)
+            i += 1
+        elif arg == "--and":
+            prompts.append(" ".join(words))
+            words, i = [], i + 1
+            continue
+        else:
+            words.append(arg)
+            i += 1
+            continue
+        if arg == "--via":
+            via = value
+        else:
+            try:
+                count = int(value)
+            except ValueError:
+                sys.exit(f"--count 後面要寫張數（1 到 {runner.MAX_BATCH}），例如 --count 4")
+    prompts.append(" ".join(words))
+    prompts = [p.strip() for p in prompts if p.strip()]
+    if not 1 <= count <= runner.MAX_BATCH:
+        sys.exit(f"--count 要是 1 到 {runner.MAX_BATCH}")
+    if len(prompts) * count > runner.MAX_BATCH:
+        sys.exit(f"一次最多畫 {runner.MAX_BATCH} 張（現在是 {len(prompts) * count} 張）：分幾次畫，或把 --count 改小")
+    return via, [p for p in prompts for _ in range(count)]
+
+
 def cmd_draw(args: list[str]) -> int:
-    via = SERVICES[0].key
-    if len(args) >= 2 and args[0] == "--via":
-        via, args = args[1], args[2:]
-    if not args:
-        sys.exit('要說畫什麼：kit draw "描述"')
-    return _make(via, " ".join(args))
+    via, prompts = parse_draw(args, SERVICES[0].key)
+    if not prompts:
+        sys.exit('要說畫什麼：kit draw "描述"（一次畫好幾張：kit draw --count 4 "描述"）')
+    return _make(via, prompts)
 
 
 def cmd_video(args: list[str]) -> int:
@@ -76,7 +115,7 @@ def cmd_video(args: list[str]) -> int:
         via, args = args[1], args[2:]
     if not args:
         sys.exit('要說做什麼影片：kit video "描述"')
-    return _make(via, " ".join(args), job="video")
+    return _make(via, [" ".join(args)], job="video")
 
 
 def cmd_check(args: list[str]) -> int:

@@ -37,6 +37,7 @@ WAIT = float(os.environ.get("AI_KIT_MCP_WAIT") or 25)
 IMG = ROOT / "img"
 SERVICE_NAMES = {"muse": "Muse", "gemini": "Gemini"}
 MAKERS = {"draw": ["muse", "gemini"], "video": ["muse", "gemini"]}
+MAX_COUNT = 10  # 一次最多畫幾張（跟 kit draw --count 一樣）
 IMAGE_TYPES = {".webp": "image/webp", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif"}
 WORDS = {"draw": {"doing": "還在畫", "made": "畫好了", "fail": "沒有畫出來", "out": "畫出來", "what": "圖"},
          "video": {"doing": "影片還在做", "made": "影片做好了", "fail": "沒有做出影片", "out": "做出影片", "what": "影片"}}
@@ -44,6 +45,8 @@ WORDS = {"draw": {"doing": "還在畫", "made": "畫好了", "fail": "沒有畫�
 INSTRUCTIONS = (
     "AI 畫圖懶人包：用使用者自己的 Muse、Gemini 帳號畫圖、做影片（不用 API 金鑰），有好幾個帳號時會自己輪流用、用完換下一個。\n"
     "- 畫圖用 draw_image（20～60 秒），做影片用 make_video（1～3 分鐘）。開始前先跟使用者說大約要等多久。\n"
+    "- 同一個描述要好幾張：draw_image 給 count（最多 10），會分給不同帳號同時畫。不要同時呼叫好幾次 draw_image，"
+    "同一個帳號一次只畫一張，只會排隊。\n"
     "- 工具最多等 25 秒；回「還在畫」時，接著用 check_job 查（它也會等一下），直到畫好或失敗。不要重送同一張，會多花額度。\n"
     "- 描述照使用者說的寫，中文可以；沒說的補上風格。比例用 shape 選；系統會自己補「畫面裡不要有文字和商標」（使用者要字就寫在描述裡）。\n"
     "- 不畫真實的人物（明星、政治人物）和品牌商標：會被拒絕，也有法律問題，建議使用者改成一般的描述。\n"
@@ -55,12 +58,15 @@ _SERVICE = {"type": "string", "enum": ["auto", *MAKERS["draw"]], "default": "aut
             "description": "auto＝先用 Muse，都沒畫出來再換 Gemini；或指定一個"}
 _SAVE = {"type": "string", "description": "再複製一份到這個資料夾（絕對路徑，例如專案的 assets）；沒給就只存在懶人包的 img"}
 TOOLS = [
-    {"name": "draw_image", "title": "畫一張圖",
-     "description": "用使用者的 Muse／Gemini 帳號畫一張圖（20～60 秒）。最多等 25 秒，還沒好會回工作編號，再用 check_job 查。",
+    {"name": "draw_image", "title": "畫圖",
+     "description": ("用使用者的 Muse／Gemini 帳號畫圖（一張 20～60 秒；count 張會分給不同帳號同時畫）。"
+                     "最多等 25 秒，還沒好會回工作編號，再用 check_job 查。"),
      "inputSchema": {"type": "object", "properties": {
          "prompt": {"type": "string", "description": "要畫什麼（中文可以）：主角、場景、風格", "maxLength": MAX_PROMPT},
          "shape": _SHAPE, "service": _SERVICE, "save_dir": _SAVE,
-         "preview": {"type": "boolean", "default": False, "description": "true＝結果裡附上圖片本身（讓你看得到畫成怎樣）"}},
+         "count": {"type": "integer", "minimum": 1, "maximum": MAX_COUNT, "default": 1,
+                   "description": "同一個描述畫幾張（有好幾個帳號時分給不同帳號同時畫，帳號不夠就排隊）"},
+         "preview": {"type": "boolean", "default": False, "description": "true＝結果裡附上圖片本身（讓你看得到畫成怎樣；最多 4 張）"}},
          "required": ["prompt"], "additionalProperties": False},
      "annotations": {"readOnlyHint": False, "destructiveHint": False, "idempotentHint": False, "openWorldHint": True}},
     {"name": "make_video", "title": "做一段影片",
@@ -108,8 +114,11 @@ def send(msg: dict) -> None:
 # ---------- 畫圖、做影片 ----------
 
 class Job:
-    def __init__(self, job_id: str, kind: str, prompt: str, shape: str | None, service: str, save_dir: Path | None):
+    def __init__(self, job_id: str, kind: str, prompt: str, shape: str | None, service: str, save_dir: Path | None,
+                 count: int = 1):
         self.id, self.kind, self.prompt, self.service, self.save_dir = job_id, kind, prompt, service, save_dir
+        self.count = count      # 要畫幾張
+        self.missing: dict[int, str] = {}  # 這一輪沒畫出來的：第幾張 → 原因
         self.sent = shape_prompt(prompt, shape)
         self.started, self.ended = time.time(), 0.0
         self.lines: list[str] = []
@@ -117,6 +126,8 @@ class Job:
         self.copies: list[Path] = []
         self.copy_error = ""
         self.winner = ""
+        self.winners: list[str] = []  # 「Muse 帳號 1」…（好幾張時可能有好幾個）
+        self.made = 0           # 畫好幾張了（算張數，不算檔案：Muse 有時一張會多給別的檔案）
         self.final = ""         # 為什麼沒做出來：failed／none／disabled／unsupported／crash
         self.tail: list[str] = []
         self.notices: list[str] = []
@@ -152,15 +163,25 @@ def _event(job: Job, event: dict) -> None:
         kind, n, via = event.get("step"), event.get("account"), str(event.get("via") or "")
         if kind == "ok" and isinstance(n, int):
             job.winner = f"{SERVICE_NAMES.get(via, via)} 帳號 {n}"
+            job.made += 1
+            if job.winner not in job.winners:
+                job.winners.append(job.winner)
+            _add_files(job, event.get("files") or [])
+        elif kind == "gave_up" and isinstance(event.get("item"), int):
+            job.missing[event["item"]] = str(event.get("why") or "")
         elif kind in ("failed", "none", "disabled", "unsupported"):
             job.final = kind
     elif "notice" in event:
         job.notices.append(str(event["notice"]))
     elif "done" in event:
-        for item in event.get("files") or []:
-            path = Path(str(item))
-            if path.is_file() and path not in job.files:
-                job.files.append(path)
+        _add_files(job, event.get("files") or [])
+
+
+def _add_files(job: Job, files: list) -> None:
+    for item in files:
+        path = Path(str(item))
+        if path.is_file() and path not in job.files:
+            job.files.append(path)
 
 
 def _copy_out(job: Job) -> None:
@@ -182,11 +203,18 @@ def run_job(job: Job) -> None:
     try:
         order = [job.service] if job.service != "auto" else MAKERS[job.kind]
         for i, via in enumerate(order):
+            need = job.count - job.made
+            if need <= 0:
+                break
             if i:
                 if job.final == "disabled" or not may_use(via):
                     break
-                job.lines.append(f"{SERVICE_NAMES[order[i - 1]]} 都沒有{WORDS[job.kind]['out']}，改用 {SERVICE_NAMES[via]} 試試…")
+                if job.made:  # 好幾張只畫好一部分：剩下的改用下一個服務
+                    job.lines.append(f"{SERVICE_NAMES[order[i - 1]]} 有 {need} 張沒{WORDS[job.kind]['out']}，改用 {SERVICE_NAMES[via]} 畫…")
+                else:
+                    job.lines.append(f"{SERVICE_NAMES[order[i - 1]]} 都沒有{WORDS[job.kind]['out']}，改用 {SERVICE_NAMES[via]} 試試…")
             job.final = ""
+            job.missing = {}
             done = {"seen": False}
 
             def on_event(event: dict, done=done) -> None:
@@ -194,11 +222,10 @@ def run_job(job: Job) -> None:
                     _event(job, event)
                 done["seen"] = done["seen"] or "done" in event
 
-            code = stream_kit([job.kind, "--via", via, job.sent], on_event, job.tail.append)
+            count = ["--count", str(need)] if need > 1 else []
+            code = stream_kit([job.kind, "--via", via, *count, job.sent], on_event, job.tail.append)
             if (code is None or not done["seen"]) and not job.final:
                 job.final = "crash"
-            if job.files:
-                break
         _copy_out(job)
     except Exception as e:  # noqa: BLE001  回給 AI 說出錯了就好，服務不要停
         job.final = "crash"
@@ -220,6 +247,14 @@ def start_job(kind: str, args: dict) -> Job | str:
     service = str(args.get("service") or "auto")
     if service != "auto" and service not in MAKERS[kind]:
         return f"service 只能是 auto、{'、'.join(MAKERS[kind])}"
+    count = 1
+    if kind == "draw" and args.get("count") is not None:
+        try:
+            count = int(args["count"])
+        except (TypeError, ValueError):
+            count = 0
+        if not 1 <= count <= MAX_COUNT:
+            return f"count 要是 1 到 {MAX_COUNT}"
     save_dir = None
     if args.get("save_dir"):
         save_dir = Path(str(args["save_dir"])).expanduser()
@@ -227,7 +262,7 @@ def start_job(kind: str, args: dict) -> Job | str:
             save_dir = Path.cwd() / save_dir
     with _jobs_lock:
         _count[kind] += 1
-        job = Job(f"{kind}-{_count[kind]}", kind, prompt, shape, service, save_dir)
+        job = Job(f"{kind}-{_count[kind]}", kind, prompt, shape, service, save_dir, count)
         JOBS[job.id] = job
     threading.Thread(target=run_job, args=(job,), daemon=True).start()
     return job
@@ -244,19 +279,29 @@ def job_result(job: Job, preview: bool) -> dict:
         return {"content": [{"type": "text", "text": text}], "structuredContent": data, "isError": False}
     notes = [f"（自動更新：{n}）" for n in job.notices]
     if job.files:
-        data.update(status="done", files=[str(p) for p in job.files], copies=[str(p) for p in job.copies], by=job.winner)
-        lines = [f"{w['made']}（{job.winner + '，' if job.winner else ''}用了 {took} 秒）："]
+        by = "、".join(job.winners) or job.winner
+        data.update(status="done", files=[str(p) for p in job.files], copies=[str(p) for p in job.copies], by=by,
+                    count=job.count)
+        made = min(job.made or len(job.files), job.count)
+        head = w["made"] if job.count <= 1 else (f"{job.count} 張都畫好了" if made >= job.count
+                                                 else f"畫好了 {made} 張（共 {job.count} 張）")
+        lines = [f"{head}（{by + '，' if by else ''}用了 {took} 秒）："]
         lines += [f"- {p}" for p in job.files]
         if job.copies:
             lines.append("也複製了一份到：")
             lines += [f"- {p}" for p in job.copies]
         if job.copy_error:
             lines.append(job.copy_error)
+        if job.count > 1 and made < job.count:
+            data["missing"] = job.count - made
+            lines.append(f"有 {job.count - made} 張沒畫出來" + (
+                "：" + "；".join(f"第 {k} 張：{why}" for k, why in sorted(job.missing.items())) if job.missing else "") +
+                "。要補的話再呼叫一次 draw_image（count 給沒畫出來的張數）。")
         if any(p.suffix.lower() == ".webp" for p in job.files):
             lines.append("（.webp 放不進舊版 PowerPoint 的話，要轉成 .png）")
         content = [{"type": "text", "text": "\n".join(notes + lines)}]
         if preview:
-            for p in job.files:
+            for p in job.files[:4]:
                 mime = IMAGE_TYPES.get(p.suffix.lower())
                 if mime and p.stat().st_size <= 5 * 1024 * 1024:
                     content.append({"type": "image", "data": base64.b64encode(p.read_bytes()).decode("ascii"), "mimeType": mime})

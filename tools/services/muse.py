@@ -170,10 +170,10 @@ class Muse(Service):
         """傳一句話給 Muse、等它回覆，把它做出來的檔案存進 out_dir。回傳 (新檔案, muse-cli 的輸出)"""
         before = set(out_dir.iterdir())
         send = ["send", text, "--wait", str(wait), "--download", str(out_dir)]
-        code, out = run_muse(send, account, capture=True)
+        code, out = run_muse(send, account, capture=True, echo=not self.quiet)
         if not (set(out_dir.iterdir()) - before) and asleep(out):
             self.wake(account, say)
-            code, out = run_muse(send, account, capture=True)
+            code, out = run_muse(send, account, capture=True, echo=not self.quiet)
         return sorted(set(out_dir.iterdir()) - before), out
 
     def draw(self, account: int, prompt: str, out_dir: Path, say) -> Result:

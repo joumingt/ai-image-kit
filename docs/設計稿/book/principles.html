@@ -127,6 +127,48 @@ footer{text-align:center;color:#6E6359;font-size:13px;padding:24px 10px 30px;bor
 <li>把 <code>app.kit_command</code> 換成一支假的 kit（照描述裡的字決定成功、換服務、全部失敗、程式出錯），假帳號用 <code>AI_CHROME_PROFILE</code>、<code>AI_KIT_HOME</code> 指到暫存資料夾，打 API 檢查每個狀態。</li>
 <li>畫面用背景 Chrome（暫時的身分）照使用者的方式點：寫描述、開始、轉 PNG、看大圖、做影片分頁。截圖就是 <code>a_draw</code> 那張板子的圖。</li>
 <li>真的 kit 跑一次 <code>AI_KIT_EVENTS=1 kit.py draw</code>，確認 stdout 只有 JSON。</li>
+</ul>
+<h3>#16 一次畫好幾張：分給不同帳號同時畫</h3>
+<p>稿子：<code>n18_batch</code>（選張數、同時畫）、<code>n19_batch_done</code>（畫好了、有沒畫出來的）。</p>
+<h3>誰來分</h3>
+<p>由 kit 分，不是由每個專案的 AI 自己同時下好幾個指令（同一個帳號一次只能做一件事，同時下只會排隊）。</p>
+<ul>
+<li>指令：<code>kit draw --count 4 &quot;描述&quot;</code>；不同描述用 <code>--and</code> 隔開。一次最多 10 張（視窗只給 1～4）。</li>
+<li>MCP：<code>draw_image</code> 的 <code>count</code>。視窗：「張數」。三個都是同一個 <code>runner.make_many</code>。</li>
+<li>只有一張時照舊走 <code>runner.make</code>（一個帳號一個帳號試）。</li>
+</ul>
+<h3>怎麼分（runner.make_many）</h3>
+<ul>
+<li>每個帳號一次畫一張，同時畫；帳號不夠就排隊，有帳號空下來就拿下一張。</li>
+<li>挑帳號跟畫一張一樣（<code>accounts.account_groups</code>）：有剩的輪流用。用完的、沒登入的屬於「最後才試的」： 不拿來同時畫，某一張在每個可以先用的帳號都沒畫出來，才拿它們試（可能已經恢復）。</li>
+<li>一個帳號額度用完、沒登入、視窗開著：這次不再用它，它手上那張交給別的帳號。</li>
+<li>一個帳號沒給圖（例如描述被拒絕）：那一張換別的帳號畫，這個帳號照樣畫別張。每個帳號都試過了還是沒有，就放棄那一張，說清楚原因。</li>
+<li>每張畫在自己的暫存資料夾（<code>img/.drawing-…</code>），畫好才搬進 <code>img</code>：同時畫的時候，用「畫之前、畫之後多了哪些檔案」判斷結果才不會算到別張去。</li>
+<li>搬的時候 <code>img</code> 裡已經有同名、內容也一樣的就不搬：Muse 的回覆有時會帶上同一個對話裡之前的圖。只有這種檔案的那一張算沒給新的圖。</li>
+<li>同名但內容不一樣（例如 Gemini 用時間當檔名）加 <code>-2</code>，不蓋掉。</li>
+<li>工具的原始回覆不印（好幾個帳號同時在畫，印出來會混在一起）。</li>
+<li>結束代碼：0＝都畫好了、2＝畫好一部分、1＝一張都沒有。</li>
+</ul>
+<h3>給程式看的進度（AI_KIT_EVENTS=1）</h3>
+<p>跟畫一張一樣，跟某一張有關的 step 多一個 <code>item</code>（第幾張，從 1 算）：</p>
+<ul>
+<li><code>{&quot;step&quot;: &quot;start&quot;, &quot;account&quot;: 2, &quot;item&quot;: 3}</code>：第 3 張交給帳號 2。</li>
+<li><code>{&quot;step&quot;: &quot;ok&quot;, &quot;account&quot;: 2, &quot;item&quot;: 3, &quot;files&quot;: [...]}</code>：第 3 張畫好了（已經搬進 img），視窗馬上顯示小圖。</li>
+<li><code>{&quot;step&quot;: &quot;limit&quot;／&quot;fail&quot;／&quot;skip&quot;, &quot;account&quot;: 2, &quot;item&quot;: 3}</code>：這個帳號沒畫出來，第 3 張回去排隊。</li>
+<li><code>{&quot;step&quot;: &quot;gave_up&quot;, &quot;item&quot;: 4, &quot;why&quot;: &quot;Muse 帳號 2：沒有收到圖&quot;}</code>：第 4 張每個帳號都試過了。</li>
+<li>一張都沒有時，最後還是 <code>{&quot;step&quot;: &quot;failed&quot;}</code>（跟畫一張一樣）。</li>
+</ul>
+<h3>視窗</h3>
+<ul>
+<li>張數用「畫好的張數」算，不用檔案數（Muse 有時一張會多給別的檔案）。</li>
+<li>「自動」：Muse 有幾張沒畫出來，剩下的張數改用 Gemini 畫。</li>
+<li>「補畫 N 張」：同一段描述 <code>--count N</code>，之前畫好的留著、跟補畫好的一起排進小圖，用到的帳號也一起算。</li>
+</ul>
+<h3>測試怎麼做</h3>
+<ul>
+<li>單元測試 <code>tests/test_batch.py</code>：假的服務，檢查同時畫、用完交給別的帳號、沒登入跳過、被拒絕換帳號再放棄、用完的不拿來同時畫、同名檔案、之前就有的檔案、<code>--count</code>／<code>--and</code> 的解析。</li>
+<li>視窗：假 kit 也會「一次畫好幾張」（描述有「缺一張」就最後一張沒畫出來），背景 Chrome 照使用者的方式點：選張數、同時畫、補畫、自動換 Gemini、一張時照舊。</li>
+<li>真的帳號：<code>kit draw --count 4</code> 兩個帳號同時畫（4 張大約 1 分 45 秒）；<code>AI_KIT_EVENTS=1</code> 跑 <code>--count 2</code>，stdout 每一行都是 JSON、有 item 和檔案。</li>
 </ul><div class='nav'><a href='index.html'>‹ 目錄</a><a href='empty.html'>1 空的狀態 ›</a></div></main><footer>AI 畫圖懶人包 設計稿</footer><script>
 function fitAll(){document.querySelectorAll('[data-w]').forEach(function(box){
   var f=box.querySelector('iframe');var w=+box.dataset.w,h=+box.dataset.h;

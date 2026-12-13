@@ -46,7 +46,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import status  # noqa: E402
 import updater  # noqa: E402
-from accounts import (MAX_ACCOUNTS, accounts, disabled, display, enabled_accounts, in_use,  # noqa: E402
+from accounts import (MAX_ACCOUNTS, account_groups, accounts, disabled, display, enabled_accounts, in_use,  # noqa: E402
                       known_no_login, last_login, load_state, name_of, next_free, remaining, remove_account,
                       set_disabled, set_name, spent_until)
 from chrome_login import LoginError, chrome_policy_block, find_chrome, open_window  # noqa: E402
@@ -88,6 +88,7 @@ JOB_WORDS = {
                         "可能是今天的影片次數用完了、這個帳號的方案不能做影片，"
                         "或描述被拒絕（真實的人、品牌商標）。"))},
 }
+MAX_COUNT = 4  # 視窗裡一次最多畫幾張（kit draw --count 最多 10，視窗只給 1～4）
 
 
 # ---------- 跑 kit 指令 ----------
@@ -229,9 +230,19 @@ class Flow:
 class Job:
     """視窗裡的一次畫圖／做影片：跑 kit.py draw|video，挑帳號、換帳號、記用完都跟 AI 下的指令一樣"""
 
-    def __init__(self, kind: str, prompt: str, shape: str, service: str):
+    def __init__(self, kind: str, prompt: str, shape: str, service: str, count: int = 1, carried: list[str] | None = None,
+                 winners: list[tuple[str, int]] | None = None):
         self.kind, self.prompt, self.shape, self.service = kind, prompt, shape, service
         self.sent = shape_prompt(prompt, shape)
+        self.count = count                  # 這次要畫幾張（kit draw --count）
+        self.carried = list(carried or [])  # 「補畫」時之前已經畫好的（一起顯示、一起算張數）
+        self.total = len(self.carried) + count
+        # 一次畫好幾張（total > 1）：每一張的樣子 {state: wait／now／ok／failed, account, since, file, why}
+        self.pieces: list[dict] = [{"state": "ok", "file": f} for f in self.carried] + [{"state": "wait"} for _ in range(count)]
+        self.run_map: list[int] = []        # 這一輪 kit 的第 k 張是 pieces 的第幾個
+        self.hands = 1                      # 這一輪幾個帳號同時畫
+        self.active: set[int] = set()       # 正在畫的帳號
+        self.winners: list[tuple[str, int]] = list(winners or [])  # 畫好的是哪個服務、哪個帳號（補畫時連之前的）
         self.phase = "queued"     # queued（排隊）→ running → done／failed
         self.created, self.started, self.ended = time.time(), 0.0, 0.0
         self.lines: list[str] = []          # runner 的 say（畫面上的 log）
@@ -240,10 +251,15 @@ class Job:
         self.used: set[int] = set()         # 用過的帳號（做完重新讀它們的剩多少）
         self.tried: list[str] = []          # 試過的服務
         self.winner: tuple[str, int] | None = None
-        self.files: list[str] = []          # 做好的檔案（img 裡的檔名）
+        self.files: list[str] = list(self.carried)  # 做好的檔案（img 裡的檔名）
         self.final = ""                     # 最後怎麼了：failed／none／disabled／unsupported／crash
         self.tail: deque[str] = deque(maxlen=80)  # 程式的其他輸出（「詳細訊息」）
         self.quiet = False                  # runner 最後那句給指令列看的話不顯示
+
+    @property
+    def made(self) -> int:
+        """畫好幾張了（算張數，不算檔案：Muse 有時一張會多給別的檔案）"""
+        return sum(p["state"] == "ok" for p in self.pieces)
 
 
 class App:
@@ -338,7 +354,11 @@ class App:
         rows = []
         with self.lock:
             jobs = dict(self.jobs)
-        working = {j.account: JOB_WORDS[j.kind]["doing"] for j in jobs.values() if j and j.phase == "running" and j.account}
+        working = {}
+        for j in jobs.values():
+            if j and j.phase == "running":
+                for n in j.active or ({j.account} if j.account else set()):
+                    working[n] = JOB_WORDS[j.kind]["doing"]
         for n in found:
             title = display(n, state) if (len(found) > 1 or name_of(n, state)) else "我的帳號"
             name = name_of(n, state)
@@ -366,6 +386,8 @@ class App:
                 "primary": SERVICES[0].name, "now": now,
                 "makers": {kind: [{"key": svc.key, "name": svc.name} for svc in self.makers(kind)] for kind in JOB_WORDS},
                 "usable": {svc.key: self.may_use(svc, state) for svc in SERVICES},
+                "hands": {svc.key: len(account_groups(svc.key)[0]) for svc in SERVICES},  # 能同時畫的帳號有幾個
+                "max_count": MAX_COUNT,
                 "outlook": self.outlook(state, now),
                 "jobs": {kind: self.job_view(j, state) if j else None for kind, j in jobs.items()},
                 "works": recent_works(now)}
@@ -429,16 +451,31 @@ class App:
         names = {svc.key: svc.name for svc in SERVICES}
         multi = len(accounts()) > 1
         view = {"kind": job.kind, "prompt": job.prompt, "shape": job.shape, "service": job.service, "phase": job.phase,
-                "started": job.started or job.created, "lines": list(job.lines), "files": [], "took": "", "winner": ""}
+                "started": job.started or job.created, "lines": list(job.lines), "files": [], "took": "", "winner": "",
+                "total": job.total, "count": job.count, "hands": job.hands, "made": job.made}
         if job.phase == "queued":
             other = next((j for j in self.jobs.values() if j and j is not job and j.phase == "running"), None)
             view["behind"] = "畫圖" if other and other.kind == "draw" else "做影片" if other else ""
         if job.ended:
             view["took"] = dur_text(job.ended - job.started)
-        if job.winner:
-            via, n = job.winner
-            view["winner"] = f"{display(n, state)} 的 {names.get(via, via)}" if multi else names.get(via, via)
+        if job.winners:  # 「帳號 1（公司的）、帳號 2 的 Muse」
+            parts = []
+            for via in dict.fromkeys(v for v, _ in job.winners):
+                who = "、".join(display(n, state) for n in sorted({n for v, n in job.winners if v == via}))
+                parts.append(f"{who} 的 {names.get(via, via)}" if multi else names.get(via, via))
+            view["winner"] = "，".join(parts)
         now = time.time()
+        if job.total > 1:
+            pieces = []
+            for i, p in enumerate(job.pieces):
+                item = {"index": i + 1, "state": p["state"], "since": p.get("since", 0), "why": p.get("why", ""),
+                        "who": display(p["account"], state) if p.get("account") and multi else "", "file": None}
+                path = IMG / p["file"] if p.get("file") else None
+                if path and path.exists():
+                    item["file"] = work_view(path, path.stat().st_mtime, now)
+                pieces.append(item)
+            view["pieces"] = pieces
+            view["missing"] = [{"index": p["index"], "why": p["why"]} for p in pieces if p["state"] == "failed"]
         for name in job.files:
             path = IMG / name
             try:
@@ -471,11 +508,18 @@ class App:
         service = str(body.get("service") or "auto")
         if service != "auto" and service not in [svc.key for svc in self.makers(kind)]:
             return {"ok": False, "error": "不認得的服務"}
+        try:
+            count = min(max(int(body.get("count") or 1), 1), MAX_COUNT) if kind == "draw" else 1
+        except (TypeError, ValueError):
+            count = 1
         with self.lock:
             current = self.jobs.get(kind)
             if current and current.phase in ("queued", "running"):
                 return {"ok": False, "error": "上一個還在做：做好了再按"}
-            job = self.jobs[kind] = Job(kind, prompt, shape, service)
+            # 「補畫 N 張」：之前畫好的留著，跟補畫好的一起顯示
+            add = bool(body.get("add") and current and current.prompt == prompt)
+            job = self.jobs[kind] = Job(kind, prompt, shape, service, count, current.files if add else [],
+                                        current.winners if add else [])
         threading.Thread(target=self._run_job, args=(job,), daemon=True).start()
         return {"ok": True}
 
@@ -485,26 +529,39 @@ class App:
             try:
                 order = [get(job.service)] if job.service != "auto" else self.makers(job.kind)
                 for i, svc in enumerate(order):
+                    need = job.total - job.made
+                    if need <= 0:
+                        break
                     if i:
                         if job.final == "disabled" or not self.may_use(svc):
                             break
-                        job.lines.append(f"{order[i - 1].name} 都沒有{JOB_WORDS[job.kind]['made']}，改用 {svc.name} 試試…")
-                    if self._run_kit_job(job, svc.key):
-                        break
+                        if job.made > len(job.carried):  # 有畫好幾張：剩下的改用下一個服務
+                            job.lines.append(f"{order[i - 1].name} 有 {need} 張沒{JOB_WORDS[job.kind]['made']}，改用 {svc.name} 畫…")
+                        else:
+                            job.lines.append(f"{order[i - 1].name} 都沒有{JOB_WORDS[job.kind]['made']}，改用 {svc.name} 試試…")
+                    self._run_kit_job(job, svc.key, need)
             except Exception as e:  # noqa: BLE001  畫面上說出錯了就好
                 job.final = "crash"
                 job.tail.append(f"{type(e).__name__}: {e}")
             finally:
                 job.account = None
+                job.active.clear()
+                for p in job.pieces:  # 沒畫好的（包括還在等的）都算沒畫出來
+                    if p["state"] != "ok":
+                        p["state"] = "failed"
                 job.ended = time.time()
                 job.phase = "done" if job.files else "failed"
         if job.used:  # 用過的帳號剩多少變了：重新讀一次
             self.refresh(sorted(job.used), force=True)
 
-    def _run_kit_job(self, job: Job, via: str) -> bool:
-        """用這個服務跑一次 kit.py draw|video，邊跑邊收進度。做出檔案回 True"""
+    def _run_kit_job(self, job: Job, via: str, need: int = 1) -> None:
+        """用這個服務跑一次 kit.py draw|video（need 張：kit draw --count），邊跑邊收進度"""
         job.tried.append(via)
         job.final, job.quiet = "", False
+        job.run_map = [i for i, p in enumerate(job.pieces) if p["state"] != "ok"][:need]
+        for i in job.run_map:
+            job.pieces[i] = {"state": "wait"}
+        job.hands = max(1, min(need, len(account_groups(via, via if job.kind == "draw" else f"{via}:video")[0])))
         done = False
 
         def on_event(event: dict) -> None:
@@ -513,10 +570,10 @@ class App:
                 self._event(job, event)
             done = done or "done" in event
 
-        code = stream_kit([job.kind, "--via", via, job.sent], on_event, job.tail.append)
+        count = ["--count", str(need)] if need > 1 else []
+        code = stream_kit([job.kind, "--via", via, *count, job.sent], on_event, job.tail.append)
         if (code is None or not done) and not job.final:
             job.final = "crash"
-        return bool(job.files)
 
     def _event(self, job: Job, event: dict) -> None:
         if "say" in event:
@@ -530,23 +587,61 @@ class App:
             del job.lines[:-60]
         elif "step" in event:
             kind, n, via = event.get("step"), event.get("account"), str(event.get("via") or "")
+            piece = self._piece(job, event.get("item"))
             if kind == "start" and isinstance(n, int):
                 job.account, job.via = n, via
                 job.used.add(n)
-            elif kind == "skip" and isinstance(n, int):  # 沒登入、視窗開著…：沒用到額度，做完不用重讀它
-                job.used.discard(n)
-                job.account = None
+                job.active.add(n)
+                if piece is not None:
+                    piece.update(state="now", account=n, since=time.time())
+            elif kind in ("skip", "limit", "fail") and isinstance(n, int):
+                job.active.discard(n)
+                if kind == "skip" and not any(w == n for _, w in job.winners):  # 沒登入、視窗開著…：沒用到額度，做完不用重讀它
+                    job.used.discard(n)
+                if job.account == n:
+                    job.account = None
+                if piece is not None:
+                    piece.update(state="wait", account=None)
             elif kind == "ok" and isinstance(n, int):
                 job.winner = (via, n)
+                job.winners.append((via, n))
+                job.active.discard(n)
+                names = self._add_files(job, event.get("files") or [])
+                if piece is not None:
+                    piece.update(state="ok", account=n, file=names[0] if names else piece.get("file"))
+            elif kind == "gave_up":
+                if piece is not None:
+                    piece.update(state="failed", account=None, why=str(event.get("why") or ""))
             elif kind in ("failed", "none", "disabled", "unsupported"):
                 job.final, job.quiet, job.account = kind, True, None
+                job.active.clear()
         elif "notice" in event:
             self.notices.append(str(event["notice"]))
         elif "done" in event:
-            for item in event.get("files") or []:
-                path = work_file(Path(str(item)).name)
-                if path and path.name not in job.files:
-                    job.files.append(path.name)
+            names = self._add_files(job, event.get("files") or [])
+            # 一張一張畫（沒有 item）時，檔案最後才給：排進這一輪畫好、還沒有檔案的那幾張
+            empty = [job.pieces[i] for i in job.run_map if job.pieces[i]["state"] == "ok" and not job.pieces[i].get("file")]
+            for piece, name in zip(empty, names):
+                piece["file"] = name
+
+    @staticmethod
+    def _piece(job: Job, item) -> dict | None:
+        """這一輪 kit 的第 item 張（一張一張畫時沒有 item：就是這一輪唯一的那張）"""
+        if not job.run_map:
+            return None
+        k = (item if isinstance(item, int) else 1) - 1
+        return job.pieces[job.run_map[k]] if 0 <= k < len(job.run_map) else None
+
+    @staticmethod
+    def _add_files(job: Job, files: list) -> list[str]:
+        """把 kit 給的檔案（完整路徑）記進 job.files，回傳新加的檔名"""
+        added = []
+        for item in files:
+            path = work_file(Path(str(item)).name)
+            if path and path.name not in job.files:
+                job.files.append(path.name)
+                added.append(path.name)
+        return added
 
     def clear_job(self, kind: str) -> dict:
         with self.lock:

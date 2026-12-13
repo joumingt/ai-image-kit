@@ -46,6 +46,7 @@ class Service:
     draw_wait = "大約要等一分鐘"  # 「畫圖中，＿＿…」
     video_wait = "大約要等幾分鐘"
     video_quota_hidden = False  # True＝影片另外算次數、而且看不到還剩幾支（視窗程式的「做影片」分頁寫「次數看不到」）
+    quiet = False      # True＝不要把工具的原始回覆印出來（一次畫好幾張時好幾個帳號同時在畫，印出來會混在一起）
 
     # kit login 印給使用者看的步驟（第 1 個帳號、第 n 個帳號），{n} 會換成帳號編號
     login_step_first = ""

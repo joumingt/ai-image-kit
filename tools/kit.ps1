@@ -8,6 +8,7 @@
 #   accounts …       帳號管理：列出、取名（name）、停用（disable）、恢復（enable）、移除（remove，要加 --yes）
 #   status [--json]  每個帳號還剩多少額度、什麼時候恢復（--json 給程式讀；--cached 只看上次記下的）
 #   draw "描述"      叫 Muse 畫一張圖（有好幾個帳號時，額度用完或沒給圖自動換下一個）
+#   draw --count 4 "描述"  一次畫好幾張，分給不同帳號同時畫（不同描述用 --and 隔開，最多 10 張）
 #   gemini "描述"    叫 Gemini 畫一張圖（同上）
 #   video "描述"     做一段影片（存在 img，一支大約要 1 到 3 分鐘）；video --via muse "描述" 指定服務
 #   open [檔案]      打開一張圖（沒給檔名就打開 img 裡最新的那張）

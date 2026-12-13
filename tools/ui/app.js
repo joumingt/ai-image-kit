@@ -17,6 +17,7 @@ const ui = {
   tab: "draw",           // 畫圖／做影片
   shape: { draw: "16:9", video: "16:9" },
   service: { draw: "auto", video: "auto" },
+  count: { draw: 1, video: 1 },  // 一次畫幾張（只有畫圖可以選）
   viewer: null,          // 放大來看的作品
   pick: { draw: 0, video: 0 },  // 畫好了：大圖是第幾個檔案
   detail: false,         // 沒做出來：「詳細訊息」打開了嗎
@@ -155,7 +156,7 @@ document.addEventListener("compositionend", () => { ui.composing = false; setTim
 function draw(force) {
   if (ui.composing) return;
   const key = JSON.stringify([S && { ...S, now: 0 }, ui.menu, ui.editing, ui.confirm, ui.banner, ui.busy, ui.gone, ui.tab,
-    ui.shape, ui.service, ui.viewer && ui.viewer.name, ui.pick, ui.detail, ui.converting]);
+    ui.shape, ui.service, ui.count, ui.viewer && ui.viewer.name, ui.pick, ui.detail, ui.converting]);
   if (!force && key === lastKey) return;
   lastKey = key;
   // 重畫前記住游標在哪個輸入框，畫完放回去
@@ -288,6 +289,13 @@ function formCard(kind) {
   h("option", { value: "auto", text: "自動（帳號輪流用）" }),
   S.makers[kind].map((m) => h("option", { value: m.key, text: m.name })));
   select.value = ui.service[kind];
+  const count = kind === "draw" ? ui.count.draw : 1;
+  const counts = kind !== "draw" ? null : h("div", { class: "row", role: "radiogroup", "aria-label": "張數", style: { marginTop: "10px" } },
+    h("span", { class: "label", text: "張數" }),
+    Array.from({ length: S.max_count || 4 }, (_, i) => i + 1).map((n) => h("button", {
+      class: "chip n" + (count === n ? " on" : ""), role: "radio", "aria-checked": count === n ? "true" : "false", text: `${n} 張`,
+      onclick: () => { ui.count.draw = n; draw(true); } })),
+    count > 1 ? h("span", { class: "hint", text: handsText(kind, count) }) : null);
   return h("div", { class: "card" },
     h("h3", { text: w.ask }),
     h("textarea", { class: "prompt", rows: 3, "data-keep": key, "data-autofocus": true, maxlength: 2000, placeholder: w.placeholder,
@@ -295,17 +303,29 @@ function formCard(kind) {
       oninput: (e) => { ui.drafts[key] = e.target.value; },
       onkeydown: (e) => { if (e.key === "Enter" && e.ctrlKey && !e.isComposing) { e.preventDefault(); start(kind); } } }),
     h("div", { class: "row", style: { marginTop: "14px" } }, shapes),
+    counts,
     h("div", { class: "row", style: { marginTop: "10px" } }, h("span", { class: "label", text: "用哪個" }), select,
       h("span", { class: "grow" }),
-      h("button", { class: "btn primary big", disabled: ui.busy, onclick: () => start(kind) }, w.start)),
+      h("button", { class: "btn primary big", disabled: ui.busy, onclick: () => start(kind) }, count > 1 ? `畫 ${count} 張` : w.start)),
     h("div", { class: "hint", style: { marginTop: "10px" }, text: w.hint }));
 }
 
-async function start(kind, again, service) {
+// 張數旁邊的小字：「2 個帳號同時畫，大約 2 分鐘」（跟 kit draw --count 分帳號的方式一樣）
+function handsText(kind, count) {
+  const key = ui.service[kind] === "auto" ? S.makers[kind][0].key : ui.service[kind];
+  const hands = Math.max(1, Math.min(count, (S.hands || {})[key] || 1));
+  const min = Math.ceil(count / hands);
+  return hands > 1 ? `${hands} 個帳號同時畫，大約 ${min} 分鐘` : `一個帳號一張一張畫，大約 ${min} 分鐘`;
+}
+
+// again：用上一次的描述再做一次；add：只補畫沒畫出來的那幾張（之前畫好的留著一起顯示）
+async function start(kind, again, service, add) {
   const job = S.jobs[kind];
   const body = again && job
-    ? { prompt: job.prompt, shape: job.shape, service: service || job.service }
-    : { prompt: (ui.drafts[`prompt-${kind}`] || "").trim(), shape: ui.shape[kind], service: ui.service[kind] };
+    ? { prompt: job.prompt, shape: job.shape, service: service || job.service,
+        count: add ? job.missing.length : job.total, add: Boolean(add) }
+    : { prompt: (ui.drafts[`prompt-${kind}`] || "").trim(), shape: ui.shape[kind], service: ui.service[kind],
+        count: kind === "draw" ? ui.count.draw : 1 };
   if (!body.prompt) {
     ui.banner = { tone: "warn", icon: "✎", title: kind === "draw" ? "先寫想畫什麼" : "先寫想做什麼影片",
       text: "在框裡寫一句話就可以，例如「一隻橘貓趴在窗邊曬太陽」。" };
@@ -314,7 +334,7 @@ async function start(kind, again, service) {
   }
   ui.banner = null;
   ui.detail = false;
-  ui.pick[kind] = 0;
+  if (!add) ui.pick[kind] = 0;
   await act(`/api/jobs/${kind}/start`, body);
 }
 
@@ -324,6 +344,7 @@ async function editAgain(kind) {
     ui.drafts[`prompt-${kind}`] = job.prompt;
     ui.shape[kind] = job.shape;
     ui.service[kind] = job.service;
+    if (kind === "draw") ui.count.draw = Math.min(job.total, S.max_count || 4);
   }
   ui.detail = false;
   await act(`/api/jobs/${kind}/clear`);
@@ -373,6 +394,7 @@ function worksCard(kind) {
 }
 
 function runningCard(job) {
+  if (job.total > 1 && job.pieces) return batchCard(job);
   const w = WORDS[job.kind];
   const queued = job.phase === "queued";
   const title = queued
@@ -391,6 +413,51 @@ function runningCard(job) {
     h("div", { class: "log follow" }, lines),
     h("div", { class: "grow-v" }),
     h("div", { class: "hint", text: w.wait }));
+}
+
+// 一次畫好幾張：一張一行，畫好的那張馬上出現小圖
+function batchCard(job) {
+  const queued = job.phase === "queued";
+  const made = job.pieces.filter((p) => p.state === "ok").length;
+  const title = queued
+    ? `排隊中：等${job.behind || "上一件事"}做完就開始`
+    : job.hands > 1
+      ? `畫 ${job.total} 張中：${job.hands} 個帳號同時畫，大約要等 ${Math.ceil((job.total - made) / job.hands)} 分鐘…`
+      : `畫 ${job.total} 張中：一張一張畫，大約要等 ${job.total - made} 分鐘…`;
+  const rows = job.pieces.map((p) => {
+    let pic, what, extra = null;
+    if (p.state === "ok" && p.file) {
+      pic = h("button", { class: "pic", "aria-label": `第 ${p.index} 張，點一下放大`, onclick: () => { ui.viewer = p.file; draw(true); } },
+        mediaEl(p.file, "thumb"));
+      what = "✓ 畫好了";
+      if (p.who) extra = h("span", { class: "muted small grow", text: p.who });
+    } else if (p.state === "ok") {
+      pic = h("div", { class: "pic" }, h("div", { class: "spin" }));
+      what = "✓ 畫好了，存檔中…";
+    } else if (p.state === "now") {
+      pic = h("div", { class: "pic" }, h("div", { class: "spin" }));
+      what = p.who ? `${sp(p.who)}畫圖中…` : "畫圖中…";
+      extra = h("span", { class: "muted small grow" }, "已經 ", h("span", { "data-since": p.since }));
+    } else if (p.state === "failed") {
+      pic = h("div", { class: "pic" }, h("span", { class: "x", text: "!" }));
+      what = "沒畫出來";
+    } else {
+      pic = h("div", { class: "pic" }, h("div", { class: "ring" }));
+      what = queued ? "等一下就開始" : "排隊中：等有帳號空下來";
+    }
+    return h("div", { class: `piece ${p.state}` }, pic, h("span", { class: "no", text: `第 ${p.index} 張` }),
+      h("span", { class: "what", text: what }), extra);
+  });
+  const last = job.lines.length ? job.lines[job.lines.length - 1] : "";
+  return h("div", { class: "card fill job-card", "aria-live": "polite" },
+    h("h3", { text: title }),
+    h("div", { class: "prompt-line", text: `「${job.prompt}」` }),
+    h("div", { class: "row count-bar" }, h("div", { class: "bar2" }, h("i", { style: { width: `${(made / job.total) * 100}%` } })),
+      h("b", { text: `畫好 ${made} / ${job.total} 張` })),
+    h("div", { class: "pieces" }, rows),
+    h("div", { class: "grow-v" }),
+    last ? h("div", { class: "hint ellipsis", title: last, text: `最新：${last}` }) : null,
+    h("div", { class: "hint", text: "可以先去做別的事，畫好一張就會先出現在這裡。" }));
 }
 
 function failCard(job) {
@@ -425,20 +492,41 @@ function donePage(job) {
   if (files.length > 1) {
     stage.append(h("div", { class: "strip" }, files.map((x, n) =>
       h("button", { class: "thumb" + (n === i ? " on" : "") + (x.video ? " vid" : ""), "aria-label": `第 ${n + 1} 個`,
-        onclick: () => { ui.pick[job.kind] = n; draw(true); } }, mediaEl(x, "thumb")))));
+        onclick: () => { ui.pick[job.kind] = n; draw(true); } }, mediaEl(x, "thumb"), h("b", { text: String(n + 1) })))));
   }
   const meta = [job.winner, job.took ? `用了 ${job.took}` : ""];
   if (f.video && ui.durations[f.url]) meta.push(`影片長 ${dur(ui.durations[f.url])}`);
+  const batch = job.total > 1;
+  const missing = (batch && job.missing) || [];
+  const title = !batch ? w.made : missing.length ? `畫好 ${job.made} 張（共 ${job.total} 張）` : `${job.total} 張都畫好了！`;
+  const again = h("button", { class: "btn primary big", "data-autofocus": true, disabled: ui.busy, onclick: () => start(job.kind, true) },
+    batch ? `再畫 ${job.total} 張` : w.again);
+  let top = [again];
+  let bottom = [h("button", { class: "btn ghost", onclick: () => editAgain(job.kind) }, w.edit)];
+  let warn = null;
+  if (missing.length) {
+    const which = missing.map((m) => `第 ${m.index} 張`).join("、");
+    const why = missing[0].why || "每個帳號都沒有給圖";
+    const guess = /沒有(收到|給)/.test(why) ? "：可能是描述被拒絕，或額度用完了" : "";
+    warn = h("div", { class: "banner warn small-banner" }, h("span", { class: "icon", text: "⚠" }),
+      h("div", {}, h("b", { text: `${which}沒畫出來` }), `${why}${guess}。`));
+    top = [h("button", { class: "btn primary big", "data-autofocus": true, disabled: ui.busy, onclick: () => start(job.kind, true, null, true) },
+      `補畫 ${missing.length} 張`)];
+    bottom = [h("div", { class: "row ghost-row" },
+      h("button", { class: "btn ghost", disabled: ui.busy, onclick: () => start(job.kind, true) }, `再畫 ${job.total} 張`),
+      h("button", { class: "btn ghost", onclick: () => editAgain(job.kind) }, "改一下描述"))];
+  }
   return h("div", { class: "done-page" }, stage,
     h("div", { class: "side" },
       ui.banner ? bannerEl(ui.banner, () => { ui.banner = null; draw(true); }) : null,
-      h("div", {}, h("h2", { text: w.made }), h("div", { class: "muted small", text: meta.filter(Boolean).join(" · ") })),
-      h("div", { class: "small muted fname", text: `檔名：${f.name}` }),
-      h("button", { class: "btn primary big", "data-autofocus": true, disabled: ui.busy, onclick: () => start(job.kind, true) }, w.again),
+      h("div", {}, h("h2", { text: title }), h("div", { class: "muted small", text: meta.filter(Boolean).join(" · ") })),
+      warn,
+      h("div", { class: "small muted fname", text: `${files.length > 1 ? `第 ${i + 1} 張 · ` : ""}檔名：${f.name}` }),
+      ...top,
       h("button", { class: "btn", onclick: () => act("/api/works/open", { name: f.name }) }, "打開"),
       h("button", { class: "btn", onclick: () => act("/api/works/reveal", { name: f.name }) }, "打開資料夾"),
       pngButton(f),
-      h("button", { class: "btn ghost", onclick: () => editAgain(job.kind) }, w.edit)));
+      ...bottom));
 }
 
 // 「轉成 PNG」：只有 .webp 才有（舊版 PowerPoint 放不進 .webp）

@@ -28,7 +28,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/kit.ps1 <指令> [參�
 
 `kit setup` 會在桌面建立「AI 畫圖」圖示。點它會打開一個視窗，不用打指令：
 
-- **畫圖、做影片**：寫描述、選形狀（橫的、直的、方形）、按「開始畫圖」。跟 `kit draw`／`kit video` 是同一套程式（挑帳號、換帳號、額度都一樣），
+- **畫圖、做影片**：寫描述、選形狀（橫的、直的、方形）、畫圖可以選張數（1～4 張，有好幾個帳號會同時畫），按「開始畫圖」。
+  跟 `kit draw`／`kit video` 是同一套程式（挑帳號、換帳號、額度都一樣），
   圖一樣存在 `img/`；「自動」是先用 Muse，每個帳號都沒畫出來再換 Gemini。畫好可以直接打開、打開資料夾、把 .webp 轉成 PNG。
 - **帳號**：新增帳號、看每個帳號還剩多少，也可以幫帳號取名、停用、移除。
 
@@ -59,6 +60,17 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/kit.ps1 <指令> [參�
 
 3. 畫好的圖在 `img/`。跟使用者說檔名；他說「打開來看」，就執行 `kit open`（打開最新的那張；要打開別張就在後面加檔名）。
 4. 一張要 20 到 60 秒，先跟使用者說「畫圖中，大約要等一分鐘」。指令的逾時至少給 6 分鐘。
+
+### 使用者要好幾張時（「畫 4 張」「給我幾個版本」「一批圖」）
+
+- 同一個描述畫好幾張：`kit draw --count 4 "<描述>"`；不同的描述用 `--and` 隔開：`kit draw "<描述1>" --and "<描述2>"`
+  （兩個可以一起用：每個描述各畫 `--count` 張）。一次最多 10 張。Gemini 一樣：`kit gemini --count 4 "<描述>"`。
+- kit 會分給不同帳號**同時畫**（每個帳號一次一張，帳號不夠就排隊）。先跟使用者說大約要等幾分鐘：張數 ÷ 有登入的帳號數，一輪大約一分鐘。
+  **逾時至少給 15 分鐘。**
+- ❌ 不要自己同時下好幾個 `kit draw`：同一個帳號一次只畫一張，只會排隊，也比較容易出錯。
+- 結果：一張畫好就印一行「第 2 張：畫好了（Muse 帳號 1）」，最後列出全部的檔案。結束代碼 0＝都畫好了、2＝畫好一部分、1＝一張都沒有。
+  有沒畫出來的，最後會寫「第 4 張沒畫出來：（原因）」：把原因轉述給使用者；要補就用 `--count <沒畫出來的張數>` 再畫一次
+  （Muse 都不行就改 `kit gemini --count <張數>`）。
 
 ### 描述怎麼寫
 
@@ -156,6 +168,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/kit.ps1 <指令> [參�
    把它印出來的結果轉述給使用者，並請他**把已經開著的 Claude Code／OpenCode 關掉再開**。
 2. 跟他說：之後在別的專案說「用懶人包畫一張…」，那邊的 AI 會用懶人包的工具（畫圖 `draw_image`、做影片 `make_video`、查剩多少 `check_quota`、
    列出帳號 `list_accounts`）。挑帳號、換帳號都跟這裡一樣；圖存在懶人包的 `img/`，也可以叫它複製一份到那個專案的資料夾。
+   要好幾張時，`draw_image` 的 `count` 會分給不同帳號同時畫（跟 `kit draw --count` 一樣）。
 3. 其他支援 MCP 的 AI（Cursor、Codex、Gemini CLI…）：執行 `kit mcp`，把印出來的那段設定加進那個 AI 的 MCP 設定。
 - 說「OpenCode 的設定裡有註解，沒有改它」：照印出來的那段，幫他加進 OpenCode 的設定檔（保留原本的內容，加在 `mcp` 底下）。
 - 懶人包搬到別的資料夾、或 uv 重新裝過：再執行一次 `kit mcp setup`。要拿掉：`kit mcp remove`。
@@ -198,6 +211,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/kit.ps1 <指令> [參�
 - 剩餘額度：`kit status`（每個帳號、每個服務一段；`--cached` 只看上次記下的，`--json` 給程式讀）
 - 帳號管理：`kit accounts`（列出）、`kit accounts add`（等於 `kit login new`）、`name`、`disable`、`enable`、`remove`（先問使用者）
 - muse-cli 的其他功能：`kit muse <指令>`，例如 `kit muse history --limit 3`
+- 一次畫好幾張：`kit draw --count 4 "<描述>"`、`kit draw "<描述1>" --and "<描述2>"`（分給不同帳號同時畫，最多 10 張）
 - 做影片：`kit video "<描述>"`（`--via gemini` 指定 Gemini）
 - 這台電腦能不能用（裝不起來、公司電腦）：`kit doctor`（`--json` 給程式讀）
 - 打開「AI 畫圖」視窗（畫圖、做影片、帳號）：`kit app`；重新建立桌面圖示：`kit shortcut`
