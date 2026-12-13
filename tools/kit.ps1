@@ -36,16 +36,17 @@ function Find-Uv {
   return $null
 }
 
-function Invoke-Uv([string[]]$UvArgs) {
+# 其他指令都交給 tools/kit.py（Python 那邊才有服務清單、換帳號這些邏輯）
+function Invoke-Kit([string[]]$KitArgs) {
   $uv = Find-Uv
   if (-not $uv) { Write-Output "找不到 uv：請先執行 setup（powershell -NoProfile -ExecutionPolicy Bypass -File tools/kit.ps1 setup）"; exit 3 }
-  & $uv @UvArgs
+  & $uv run -q tools\kit.py @KitArgs
   exit $LASTEXITCODE
 }
 
 switch ($Cmd) {
   "setup" {
-    if (-not (Test-Path "tools\muse.py")) { Write-Output "[錯誤] 這裡不是懶人包資料夾（找不到 tools\muse.py）。"; exit 1 }
+    if (-not (Test-Path "tools\kit.py")) { Write-Output "[錯誤] 這裡不是懶人包資料夾（找不到 tools\kit.py）。"; exit 1 }
     if (Find-Uv) {
       Write-Output "[1/3] 已經有 uv，跳過"
     } else {
@@ -66,46 +67,12 @@ switch ($Cmd) {
     if ($LASTEXITCODE -ne 0) { Write-Output "[錯誤] muse-cli 沒有裝好。請確認網路，再試一次。"; exit 1 }
     & $uv tool update-shell 2>&1 | Out-Null
     Write-Output "[3/3] 先下載畫圖要用的套件（第一次比較久）..."
-    & $uv run tools\muse.py --help 2>&1 | Out-Null
-    & $uv run tools\gemini.py --help 2>&1 | Out-Null
+    & $uv run -q tools\kit.py --help 2>&1 | Out-Null
     Write-Output "安裝完成。下一步：login（打開專用的 Chrome 視窗登入）"
     exit 0
   }
-  "login" {
-    $n = 1
-    if ($Rest.Count -gt 0) {
-      if ($Rest[0] -notmatch '^[1-9]$') { Write-Output "[錯誤] login 後面接第幾個帳號（1 到 9），例如 login 2"; exit 1 }
-      $n = [int]$Rest[0]
-    }
-    $base = if ($env:AI_CHROME_PROFILE) { $env:AI_CHROME_PROFILE } else { "$env:USERPROFILE\.ai-chrome" }
-    $profile = if ($n -eq 1) { $base } else { "$base-$n" }
-    $chrome = @("$env:ProgramFiles\Google\Chrome\Application\chrome.exe", "${env:ProgramFiles(x86)}\Google\Chrome\Application\chrome.exe",
-      "$env:LOCALAPPDATA\Google\Chrome\Application\chrome.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
-    if (-not $chrome) { Write-Output "[錯誤] 找不到 Google Chrome。請使用者先安裝 Chrome。"; exit 1 }
-    Start-Process $chrome -ArgumentList "--user-data-dir=`"$profile`"", "--no-first-run", "--no-default-browser-check", "https://muse.ai/", "https://gemini.google.com/app"
-    if ($n -eq 1) {
-      Write-Output "已經打開一個「新的 Chrome 視窗」（專門給 AI 用的 Chrome 身分，跟平常的 Chrome 分開，裡面什麼都沒登入是正常的）。請使用者："
-      Write-Output "  1. 在 Muse 分頁登入 muse.ai"
-      Write-Output "  2. 在 Gemini 分頁登入 Google（只用 Muse 可以跳過）；跳出「要登入 Chrome 嗎」「開啟同步」，按「不用了」"
-    } else {
-      Write-Output "已經打開「第 $n 個帳號」專用的 Chrome 視窗（跟第 1 個帳號、跟平常的 Chrome 都分開，裡面什麼都沒登入是正常的）。請使用者："
-      Write-Output "  1. 在 Muse 分頁登入「另一個」Muse 帳號（沒有第 $n 個 Muse 帳號就跳過）"
-      Write-Output "  2. 在 Gemini 分頁登入「另一個」Google 帳號（沒有就跳過）；跳出「要登入 Chrome 嗎」「開啟同步」，按「不用了」"
-    }
-    Write-Output "  3. 登入好，把這個 Chrome 視窗整個關掉（右上角的 X），再跟你說「好了」"
-    Write-Output "使用者說好了之後，執行 check。"
-    exit 0
-  }
-  "check" {
-    $uv = Find-Uv
-    if (-not $uv) { Write-Output "找不到 uv：請先執行 setup"; exit 3 }
-    & $uv run tools\muse.py check 2>&1 | ForEach-Object { "$_" } | Where-Object { $_ -match '^Muse' }
-    $m = $LASTEXITCODE
-    if ($m -ne 0) { Write-Output "Muse：沒有可以用的帳號，照上面的訊息做" }
-    & $uv run tools\gemini.py check 2>&1 | ForEach-Object { "$_" } | Where-Object { $_ -match '^Gemini' }
-    if ($LASTEXITCODE -ne 0) { Write-Output "（Gemini 沒有登入的話，只用 Muse 可以不管）" }
-    exit $m
-  }
+  "login" { Invoke-Kit (@("login") + $Rest) }
+  "check" { Invoke-Kit @("check") }
   "open" {
     $f = if ($Rest.Count -gt 0) { Get-Item -LiteralPath $Rest[0] -ErrorAction SilentlyContinue } else {
       Get-ChildItem img -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -ne ".gitkeep" } | Sort-Object LastWriteTime -Descending | Select-Object -First 1 }
@@ -114,9 +81,9 @@ switch ($Cmd) {
     Write-Output "已經打開：$($f.FullName)"
     exit 0
   }
-  "draw" { Invoke-Uv (@("run", "tools\muse.py", "draw") + $Rest) }
-  "gemini" { Invoke-Uv (@("run", "tools\gemini.py", "draw") + $Rest) }
-  "muse" { Invoke-Uv (@("run", "tools\muse.py") + $Rest) }
+  "draw" { Invoke-Kit (@("draw") + $Rest) }
+  "gemini" { Invoke-Kit (@("draw", "--via", "gemini") + $Rest) }
+  "muse" { Invoke-Kit (@("muse") + $Rest) }
   default {
     Write-Output "用法：powershell -NoProfile -ExecutionPolicy Bypass -File tools/kit.ps1 <setup|login [N]|check|draw|gemini|open|muse> [參數]"
     exit 0

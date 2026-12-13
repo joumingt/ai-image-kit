@@ -4,15 +4,10 @@
 所以另外開一個只給 AI 用的 Chrome 身分（資料夾在 %USERPROFILE%\\.ai-chrome），只在裡面登入 Muse 和 Google。
 這支程式在背景開那個身分、從 Chrome 裡面讀出 cookie，讀完就關掉。你平常的 Chrome 完全不碰。
 
-要換資料夾：設環境變數 AI_CHROME_PROFILE。
-
-多個帳號：一個帳號一個專用的 Chrome 身分。第 1 個是 %USERPROFILE%\\.ai-chrome，第 2 個是 .ai-chrome-2，依此類推
-（kit.ps1 login 2 開第 2 個）。每個身分裡登入一組 Muse 和 Google 帳號；畫圖時照順序試，額度用完就換下一個。
-今天額度用完的帳號記在 .ai-chrome-state.json（只有帳號編號和日期，沒有登入資料），排到最後面，隔天自動恢復。
+帳號（第幾個身分、狀態）在 accounts.py。
 """
 import base64
 import contextlib
-import datetime
 import json
 import os
 import subprocess
@@ -22,9 +17,8 @@ from pathlib import Path
 
 import websocket  # websocket-client
 
-PROFILE = Path(os.environ.get("AI_CHROME_PROFILE") or Path.home() / ".ai-chrome")
-MAX_ACCOUNTS = 9
-STATE = PROFILE.with_name(PROFILE.name + "-state.json")
+from accounts import profile
+
 CHROME_PATHS = [
     Path(os.environ.get("PROGRAMFILES", r"C:\Program Files")) / "Google/Chrome/Application/chrome.exe",
     Path(os.environ.get("PROGRAMFILES(X86)", r"C:\Program Files (x86)")) / "Google/Chrome/Application/chrome.exe",
@@ -41,68 +35,6 @@ def find_chrome() -> str:
         if path.is_file():
             return str(path)
     raise LoginError("找不到 Chrome：請先安裝 Google Chrome")
-
-
-def profile(account: int = 1) -> Path:
-    """第幾個帳號的專用 Chrome 身分資料夾"""
-    return PROFILE if account == 1 else PROFILE.with_name(f"{PROFILE.name}-{account}")
-
-
-def accounts() -> list[int]:
-    """已經建立過專用 Chrome 身分的帳號編號（照順序）"""
-    return [n for n in range(1, MAX_ACCOUNTS + 1) if profile(n).is_dir()]
-
-
-def _today() -> str:
-    return datetime.date.today().isoformat()
-
-
-def _load_state() -> dict:
-    try:
-        return json.loads(STATE.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {}
-
-
-def _save_state(state: dict) -> None:
-    try:
-        STATE.write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding="utf-8")
-    except OSError:
-        pass  # 記不下來只是下次會先試到用完的帳號，不影響畫圖
-
-
-def account_order(service: str) -> list[int]:
-    """畫圖時試帳號的順序：今天還沒用完的照編號在前，今天用完的排最後（全部用完也還是會試，可能已經恢復）"""
-    spent = _load_state().get(service, {})
-    return sorted(accounts(), key=lambda n: (spent.get(str(n)) == _today(), n))
-
-
-def mark_spent(service: str, account: int) -> None:
-    """記下這個帳號今天的額度用完了"""
-    state = _load_state()
-    state.setdefault(service, {})[str(account)] = _today()
-    _save_state(state)
-
-
-def mark_ok(service: str, account: int) -> None:
-    """這個帳號畫成功了：拿掉用完的紀錄"""
-    state = _load_state()
-    if state.get(service, {}).pop(str(account), None) is not None:
-        _save_state(state)
-
-
-LIMIT_WORDS = ("limit", "quota", "credit", "insufficient", "exceed", "token", "額度", "用完", "上限", "不足", "已達")
-
-
-def looks_like_limit(text: str) -> bool:
-    """回覆看起來是額度用完（不是描述被拒絕）"""
-    low = (text or "").lower()
-    return any(w in low for w in LIMIT_WORDS)
-
-
-def login_hint(account: int = 1) -> str:
-    cmd = "tools/kit.ps1 login" if account == 1 else f"tools/kit.ps1 login {account}"
-    return f"請跟 AI 說「幫我重新登入」（或執行 {cmd}），在新的 Chrome 視窗裡登入，登入好關掉視窗"
 
 
 @contextlib.contextmanager
@@ -233,3 +165,12 @@ def fetch_with_chrome(url: str, account: int = 1, referer: str | None = None) ->
             return state["status"], state["mime"], data
         finally:
             session.close()
+
+
+def open_window(account: int, urls: list[str]) -> subprocess.Popen:
+    """打開第 account 個帳號的專用 Chrome「看得到的視窗」（讓使用者登入）。不等它關掉；程式結束後視窗也會留著。"""
+    flags = getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+    return subprocess.Popen(
+        [find_chrome(), f"--user-data-dir={profile(account)}", "--no-first-run", "--no-default-browser-check", *urls],
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=flags, close_fds=True,
+    )

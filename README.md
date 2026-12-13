@@ -164,10 +164,13 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/kit.ps1 gemini "一隻
 
 | 檔案 | 做什麼 |
 |---|---|
-| `tools/kit.ps1` | AI 執行的總入口。`setup`：沒有 uv 就用 winget（或 uv 官網的安裝程式）裝 uv，再用 uv 裝 muse-cli；`login`：用一個獨立的資料夾（`%USERPROFILE%\.ai-chrome`）開 Chrome，打開 Muse 和 Gemini 的登入頁（`login 2` 是第二個帳號，資料夾 `.ai-chrome-2`）；`check`：確認兩邊都讀得到登入狀態；`draw`、`gemini`：畫圖 |
-| `tools/chrome_login.py` | **重點在這支**。在背景開那個專用的 Chrome 身分，從 Chrome 裡讀出網站的登入狀態（cookie），讀完就關掉。cookie 只放在記憶體裡。有好幾個帳號時，它也記「哪個帳號今天額度用完了」（`.ai-chrome-state.json`，只有帳號編號和日期） |
-| `tools/muse.py` | 把登入狀態交給 muse-cli，叫 Muse 畫圖，把圖下載到 `img`。muse-cli 一定要從檔案讀 cookie，所以每次開一個暫存資料夾給它，**跑完整個刪掉** |
-| `tools/gemini.py` | 把登入狀態交給 gemini-webapi，叫 Gemini 畫圖，存到 `img` |
+| `tools/kit.ps1` | AI 執行的總入口。`setup`：沒有 uv 就用 winget（或 uv 官網的安裝程式）裝 uv，再用 uv 裝 muse-cli；其他指令（`login`、`check`、`draw`、`gemini`…）都交給 `tools/kit.py` |
+| `tools/kit.py` | Python 這邊的入口。`login`：用一個獨立的資料夾（`%USERPROFILE%\.ai-chrome`）開 Chrome，打開每個服務的登入頁（`login 2` 是第二個帳號，資料夾 `.ai-chrome-2`）；`check`：確認每個帳號都讀得到登入狀態；`draw`：畫圖 |
+| `tools/chrome_login.py` | **重點在這支**。在背景開那個專用的 Chrome 身分，從 Chrome 裡讀出網站的登入狀態（cookie），讀完就關掉。cookie 只放在記憶體裡 |
+| `tools/accounts.py` | 有哪些帳號、哪個帳號今天額度用完了（記在 `.ai-chrome-state.json`，只有帳號編號和日期，沒有登入資料） |
+| `tools/runner.py` | 畫圖時照順序換帳號：額度用完、或沒給圖，就換下一個 |
+| `tools/services/` | 一個服務一個檔案。`muse.py`：把登入狀態交給 muse-cli 叫 Muse 畫圖（muse-cli 一定要從檔案讀 cookie，所以每次開一個暫存資料夾給它，**跑完整個刪掉**）；`gemini.py`：把登入狀態交給 gemini-webapi 叫 Gemini 畫圖 |
+| `tools/muse.py`、`tools/gemini.py` | 舊的用法（`uv run tools/muse.py draw …`）還能跑，內容轉給上面的程式 |
 | `AGENTS.md`、`CLAUDE.md` | 給 AI 看的使用說明：要畫圖時跑哪個程式、不准叫你貼 cookie、出錯時怎麼跟你說 |
 
 ### 為什麼要「專用的 Chrome 身分」

@@ -1,0 +1,125 @@
+"""Gemini（透過開源的 gemini-webapi，非 Google 官方；用網頁版的額度，不用 API 金鑰）。
+
+登入狀態要帶整組 google.com 的 cookie（只帶 __Secure-1PSID 兩個會被當成沒登入）。
+gemini-webapi 的 cookie 快取放暫存資料夾，程式結束時刪掉（use_temp_cookie_cache）。
+gemini-webapi 只在真的要用 Gemini 時才載入：只用 Muse 的指令不需要它。
+"""
+import asyncio
+import atexit
+import os
+import shutil
+import tempfile
+import time
+from pathlib import Path
+
+from accounts import login_hint, looks_like_limit
+from chrome_login import LoginError, fetch_with_chrome, read_cookies
+
+from .base import Check, NotReady, Result, Service
+
+EXT = {"image/png": ".png", "image/jpeg": ".jpg", "image/webp": ".webp"}
+
+
+def use_temp_cookie_cache() -> None:
+    """gemini-webapi 會把更新過的 cookie 存到 GEMINI_COOKIE_PATH：指到暫存資料夾，程式結束時整個刪掉"""
+    if os.environ.get("GEMINI_COOKIE_PATH"):
+        return
+    cache = tempfile.mkdtemp(prefix="gemini-")
+    os.environ["GEMINI_COOKIE_PATH"] = cache
+    atexit.register(shutil.rmtree, cache, ignore_errors=True)
+
+
+async def open_client(account: int):
+    """回傳已經連上的 client；不能用時丟 NotReady（訊息給使用者看）"""
+    use_temp_cookie_cache()
+    try:
+        cookies = read_cookies("https://gemini.google.com/app", lambda d: d.endswith("google.com"), account)
+    except LoginError as e:
+        raise NotReady(str(e))
+    if "__Secure-1PSID" not in cookies:
+        raise NotReady(f"還沒登入（或登入過期了）：{login_hint(account)}")
+
+    from gemini_webapi import GeminiClient, set_log_level
+    from gemini_webapi.exceptions import AuthError
+
+    set_log_level("WARNING")  # 不印一大串英文的技術訊息，新手看了會以為出錯
+    client = GeminiClient(cookies["__Secure-1PSID"], cookies.get("__Secure-1PSIDTS") or None)
+    client.cookies = cookies
+    try:
+        await client.init(timeout=120, auto_close=False, auto_refresh=False)
+    except AuthError:
+        raise NotReady(f"登入過期了：{login_hint(account)}")
+    return client
+
+
+async def save_image(image, account: int, out_dir: Path) -> Path:
+    """存圖：先照 gemini-webapi 的做法下載；被 Google 拒絕（403）就改用這個帳號的專用 Chrome 去拿（先要大圖）"""
+    stem = f"gemini-{time.strftime('%Y%m%d-%H%M%S')}"
+    url = image.url
+    try:
+        return Path(await image.save(path=str(out_dir), filename=stem + ".png", full_size=True))
+    except Exception:  # noqa: BLE001  2026-12 起直接下載會被拒，改走下面
+        pass
+    for candidate in (url if "=s" in url.rsplit("/", 1)[-1] else url + "=s2048-rj", url):
+        status, mime, data = await asyncio.to_thread(fetch_with_chrome, candidate, account, "https://gemini.google.com/")
+        if status == 200 and mime.startswith("image/") and data:
+            path = out_dir / (stem + EXT.get(mime, ".png"))
+            path.write_bytes(data)
+            return path
+    raise RuntimeError("圖畫好了，但下載不下來")
+
+
+class Gemini(Service):
+    key = "gemini"
+    name = "Gemini"
+    login_url = "https://gemini.google.com/app"
+    draw_wait = "通常要 20 到 60 秒"
+    login_step_first = "在 Gemini 分頁登入 Google（只用 Muse 可以跳過）；跳出「要登入 Chrome 嗎」「開啟同步」，按「不用了」"
+    login_step_more = "在 Gemini 分頁登入「另一個」Google 帳號（沒有就跳過）；跳出「要登入 Chrome 嗎」「開啟同步」，按「不用了」"
+
+    def check(self, account: int, say=print) -> Check:
+        async def run():
+            client = await open_client(account)
+            await client.close()
+
+        try:
+            asyncio.run(run())
+        except NotReady as e:
+            return Check("no_login", str(e))
+        return Check("ok")
+
+    def draw(self, account: int, prompt: str, out_dir: Path, say) -> Result:
+        return asyncio.run(self._draw(account, prompt, out_dir, say))
+
+    async def _draw(self, account: int, prompt: str, out_dir: Path, say) -> Result:
+        from gemini_webapi.exceptions import TemporarilyBlockedError, UsageLimitExceededError
+
+        label = self.label(account)
+        client = await open_client(account)
+        try:
+            say(f"{label} 畫圖中，{self.draw_wait}…")
+            try:
+                resp = await client.generate_content(f"請生成一張圖片：{prompt}")
+            except UsageLimitExceededError:
+                return Result("limit", message=f"{label}：今天的額度用完了，換下一個帳號")
+            except TemporarilyBlockedError:
+                return Result("fail", message=f"{label}：Google 暫時擋住太多次的請求，換下一個帳號")
+            except Exception as e:  # noqa: BLE001  網路或 Gemini 那邊的錯：換下一個帳號試
+                return Result("fail", message=f"{label}：出錯了（{type(e).__name__}），換下一個帳號")
+            if not resp.images:
+                text = resp.text or "（空的）"
+                say(f"{label} 沒有給圖，回的是：\n{text}")
+                if looks_like_limit(text):
+                    return Result("limit", message="看起來是額度用完了，換下一個帳號")
+                return Result("fail", message="可能是描述被拒絕，先換下一個帳號試試")
+            try:
+                saved = await save_image(resp.images[0], account, out_dir)
+            except Exception as e:  # noqa: BLE001
+                return Result("fail", message=f"{label}：{e}，換下一個帳號")
+            return Result("ok", [saved])
+        finally:
+            await client.close()
+
+    def all_failed_text(self) -> str:
+        return ("每個 Gemini 帳號都沒有畫出來：可能是今天的額度都用完了，或描述被拒絕（真人、品牌）。"
+                "改描述、或改用 Muse：uv run tools/muse.py draw ...")
