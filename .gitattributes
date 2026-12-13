@@ -1,3 +1,4 @@
 *.ps1 text eol=crlf
 # 發版的 zip（git archive）不放這些
 .github export-ignore
+design export-ignore
