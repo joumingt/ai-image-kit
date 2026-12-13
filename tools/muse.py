@@ -20,6 +20,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 from chrome_login import (LoginError, account_order, accounts, login_hint, looks_like_limit, mark_ok, mark_spent,
@@ -84,6 +85,19 @@ def run_muse(args: list[str], account: int = 1, capture: bool = False, echo: boo
         shutil.rmtree(home, ignore_errors=True)
 
 
+def asleep(out: str) -> bool:
+    """Muse 那邊的主機在睡（新帳號或很久沒用）：連不上 gateway"""
+    low = (out or "").lower()
+    return "gateway" in low and ("websocket" in low or "status=-1" in low or "curl error" in low)
+
+
+def wake(account: int) -> None:
+    """叫醒這個帳號在 Muse 的主機，等它開好"""
+    print(f"{label(account)}：Muse 的主機在睡，叫醒它（大約等半分鐘）…")
+    run_muse(["wake"], account, capture=True, echo=False)
+    time.sleep(30)
+
+
 def check() -> int:
     found = accounts()
     if not found:
@@ -93,6 +107,9 @@ def check() -> int:
     for n in found:
         try:
             code, out = run_muse(["status"], n, capture=True, echo=False)
+            if code != 0 and asleep(out):
+                wake(n)
+                code, out = run_muse(["status"], n, capture=True, echo=False)
         except NotReady as e:
             print(f"{label(n)}：沒有登入（{e}）")
             continue
@@ -111,8 +128,12 @@ def draw(prompt: str) -> int:
     for n in account_order(SERVICE):
         before = set(IMG.iterdir())
         print(f"{label(n)} 畫圖中，大約要等一分鐘…")
+        send = ["send", f"請生成一張圖片：{prompt}", "--wait", "300", "--download", str(IMG)]
         try:
-            code, out = run_muse(["send", f"請生成一張圖片：{prompt}", "--wait", "300", "--download", str(IMG)], n, capture=True)
+            code, out = run_muse(send, n, capture=True)
+            if not (set(IMG.iterdir()) - before) and asleep(out):
+                wake(n)
+                code, out = run_muse(send, n, capture=True)
         except NotReady as e:
             print(f"{label(n)}：跳過，{e}")
             continue
