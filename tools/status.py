@@ -7,7 +7,7 @@ import time
 import unicodedata
 
 from accounts import accounts, cached_usage, disabled, load_state, name_of, record_login, save_usage
-from services import SERVICES, NotReady, Unsupported
+from services import SERVICES, NotLoggedIn, NotReady, Unsupported
 
 WEEKDAY = "一二三四五六日"
 BAR = 20
@@ -67,7 +67,7 @@ def read_one(svc, account: int, fresh: bool = True) -> dict:
             break
         except NotReady as e:
             detail = str(e)
-            status = "no_login" if ("還沒登入" in detail or "登入過期" in detail) else "not_ready"
+            status = "no_login" if isinstance(e, NotLoggedIn) or "還沒登入" in detail else "not_ready"
             if status == "no_login":
                 record_login(svc.key, account, False)
             return {"status": status, "detail": detail}

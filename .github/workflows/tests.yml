@@ -1,0 +1,28 @@
+# 單元測試：改到 tools/ 或 tests/ 時自動跑（只用暫存資料夾，不開 Chrome、不連 Muse／Gemini）。
+# 自己跑：uv run --with websocket-client python -m unittest discover -s tests -v
+name: tests
+
+on:
+  push:
+    paths: ["tools/**", "tests/**", ".github/workflows/tests.yml"]
+  pull_request:
+    paths: ["tools/**", "tests/**", ".github/workflows/tests.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  unittest:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: 安裝測試要的套件
+        run: python -m pip install websocket-client
+      - name: 跑測試
+        env:
+          PYTHONIOENCODING: utf-8
+        run: python -m unittest discover -s tests -v

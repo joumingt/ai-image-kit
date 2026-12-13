@@ -4,3 +4,4 @@
 docs export-ignore
 tools/design export-ignore
 tools/design_publish_check.py export-ignore
+tests export-ignore

@@ -47,8 +47,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import status  # noqa: E402
 import updater  # noqa: E402
 from accounts import (MAX_ACCOUNTS, accounts, disabled, display, enabled_accounts, in_use,  # noqa: E402
-                      last_login, load_state, name_of, next_free, remaining, remove_account, set_disabled, set_name,
-                      spent_until)
+                      known_no_login, last_login, load_state, name_of, next_free, remaining, remove_account,
+                      set_disabled, set_name, spent_until)
 from chrome_login import LoginError, chrome_policy_block, find_chrome, open_window  # noqa: E402
 from kitrun import NO_WINDOW, run_kit, stream_kit  # noqa: E402
 from locks import file_lock  # noqa: E402
@@ -325,7 +325,7 @@ class App:
         """記下的剩多少，或這次讀到的結果（比較新的那個）"""
         cached = status.read_one(svc, n, fresh=False)
         login = last_login(svc.key, n, state)
-        if login and not login["ok"] and login["at"] >= cached.get("checked_at", 0):
+        if known_no_login(svc.key, n, state):  # 跟挑帳號用同一個判斷
             cached = {"status": "no_login"}
         live, live_at = self.live.get((n, svc.key), (None, 0))
         if live and live_at >= max(cached.get("checked_at", 0), (login or {}).get("at", 0)):

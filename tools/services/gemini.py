@@ -16,7 +16,7 @@ from pathlib import Path
 from accounts import login_hint, looks_like_limit, save_usage
 from chrome_login import LoginError, download_with_chrome, fetch_with_chrome, read_cookies
 
-from .base import Check, NotReady, Result, Service
+from .base import Check, NotLoggedIn, NotReady, Result, Service
 
 EXT = {"image/png": ".png", "image/jpeg": ".jpg", "image/webp": ".webp"}
 TIER = {"FREE": "免費", "PRO": "Pro", "ULTRA": "Ultra", "PLUS": "Plus"}
@@ -71,7 +71,7 @@ async def open_client(account: int):
     except LoginError as e:
         raise NotReady(str(e))
     if "__Secure-1PSID" not in cookies:
-        raise NotReady(f"還沒登入（或登入過期了）：{login_hint(account)}")
+        raise NotLoggedIn(f"還沒登入（或登入過期了）：{login_hint(account)}")
 
     from gemini_webapi import GeminiClient, set_log_level
     from gemini_webapi.exceptions import AuthError
@@ -82,7 +82,7 @@ async def open_client(account: int):
     try:
         await client.init(timeout=120, auto_close=False, auto_refresh=False)
     except AuthError:
-        raise NotReady(f"登入過期了：{login_hint(account)}")
+        raise NotLoggedIn(f"登入過期了：{login_hint(account)}")
     return client
 
 

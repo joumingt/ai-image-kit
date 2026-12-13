@@ -1,8 +1,8 @@
 """帳號：一個帳號一個「專用的 Chrome 身分」，加上每個帳號的狀態（剩餘額度、哪個服務用完了到什麼時候…）。
 
 第 1 個帳號的身分資料夾是 %USERPROFILE%\\.ai-chrome，第 2 個是 .ai-chrome-2，依此類推（kit.ps1 login 2 開第 2 個）。
-每個身分裡登入一組各服務的帳號（Muse、Google…）。畫圖時先用「還沒用完、剩最多」的帳號，用完就換下一個；
-用完的帳號記下真正恢復的時間（Muse 每週、Gemini 5 小時或每週），在那之前排到最後。
+每個身分裡登入一組各服務的帳號（Muse、Google…）。畫圖時有剩的帳號輪流用（最久沒用的先用），快用完的等別的都不行才用；
+用完的帳號記下真正恢復的時間（Muse 每週、Gemini 5 小時或每週），在那之前排到最後；確定沒登入的排在最最後，等重新登入。
 狀態記在 .ai-chrome-state.json（只有帳號編號、數字、時間這類資料，沒有登入資料）。
 要換資料夾：設環境變數 AI_CHROME_PROFILE。
 """
@@ -17,6 +17,7 @@ from locks import file_lock
 PROFILE = Path(os.environ.get("AI_CHROME_PROFILE") or Path.home() / ".ai-chrome")
 MAX_ACCOUNTS = 9
 STATE = PROFILE.with_name(PROFILE.name + "-state.json")
+LOW = 20  # 剩不到 20% 算「快用完」：別的帳號都不行才用它（20% 以上的帳號輪流用）
 
 
 def profile(account: int = 1) -> Path:
@@ -107,19 +108,42 @@ def remaining(usage: dict | None, now: float | None = None) -> int | None:
     return min(left) if left else None
 
 
+def known_no_login(service: str, account: int, state: dict | None = None) -> bool:
+    """這個帳號確定沒登入嗎：最近一次檢查是「沒登入」，而且比記下的用量新（之後讀得到用量就是有登入了）。
+    重新登入、檢查成功（kit check、畫成功、讀到用量）就不算了。"""
+    state = load_state() if state is None else state
+    login = last_login(service, account, state)
+    if not login or login.get("ok"):
+        return False
+    usage = state.get("usage", {}).get(service, {}).get(str(account)) or {}
+    return login.get("at", 0) >= usage.get("checked_at", 0)
+
+
 def account_order(service: str, spent_key: str | None = None) -> list[int]:
-    """畫圖時試帳號的順序：還沒用完的在前、剩越多越前面（不知道剩多少的當作還很多），同樣就照編號；
-    用完的排最後，到了恢復時間就回來（全部用完也還是會試，可能已經恢復）。
-    spent_key：「用完」另外記的名字（影片的次數跟畫圖分開算，例如 "gemini:video"），剩多少還是看 service 的用量。"""
+    """畫圖時試帳號的順序（排在前面的先試，失敗就換下一個）：
+    1. 有剩的（20% 以上，或不知道剩多少）輪流用：最久沒用的先用（沒用過的最先），一樣就剩多的、編號小的先。
+       剩多少的數字一天才重新讀一次，用「剩最多的先」會一整天都用同一個帳號，所以有剩的就輪流。
+    2. 快用完的（不到 20%）：剩多的先。
+    3. 用完的（有用完的紀錄還沒到恢復時間，或記下的用量是 0）：最快恢復的先（全部用完也還是會試，可能已經恢復）。
+    4. 確定沒登入的（known_no_login）：最後才試，等重新登入。
+    spent_key：「用完」另外記的名字（影片的次數跟畫圖分開算，例如 "gemini:video"），剩多少、登入、輪流還是看 service 的。"""
     state, now = load_state(), time.time()
     usage = state.get("usage", {}).get(service, {})
-
-    def key(n: int):
+    used = state.get("used", {}).get(service, {})
+    ready, low, spent, no_login = [], [], [], []
+    for n in enabled_accounts(state):
         left = remaining(usage.get(str(n)), now)
-        spent = spent_until(spent_key or service, n, state) > now or left == 0
-        return (spent, -(100 if left is None else left), n)
-
-    return sorted(enabled_accounts(state), key=key)
+        until = spent_until(spent_key or service, n, state)
+        last = float(used.get(str(n), 0))
+        if known_no_login(service, n, state):
+            no_login.append((n,))
+        elif until > now or left == 0:
+            spent.append((until, n))
+        elif left is not None and left < LOW:
+            low.append((-left, last, n))
+        else:
+            ready.append((last, -(100 if left is None else left), n))
+    return [item[-1] for group in (ready, low, spent, no_login) for item in sorted(group)]
 
 
 def _reset_guess(usage: dict | None, now: float) -> float | None:
@@ -142,14 +166,36 @@ def mark_spent(service: str, account: int, until: float | None = None) -> None:
     update_state(change)
 
 
-def mark_ok(service: str, account: int) -> None:
-    """這個帳號畫成功了：拿掉用完的紀錄"""
-    state = load_state()
-    if str(account) in state.get("spent", {}).get(service, {}) or str(account) in state.get(service, {}):
-        def change(s):
-            s.get("spent", {}).get(service, {}).pop(str(account), None)
-            s.get(service, {}).pop(str(account), None)
-        update_state(change)
+def mark_used(service: str, account: int, spent_key: str | None = None) -> None:
+    """這個帳號剛做成功：拿掉用完的紀錄、記下這次用的時間（輪流用）、記下有登入（一次存好）"""
+    key, now = str(account), time.time()
+
+    def change(s):
+        s.get("spent", {}).get(spent_key or service, {}).pop(key, None)
+        legacy = s.get(spent_key or service)
+        if isinstance(legacy, dict):  # 舊版的用完紀錄
+            legacy.pop(key, None)
+        s.setdefault("used", {}).setdefault(service, {})[key] = now
+        s.setdefault("login", {}).setdefault(service, {})[key] = {"ok": True, "at": now}
+        (s.get("usage_tried") or {}).get(service, {}).pop(key, None)
+    update_state(change)
+
+
+def note_usage_failed(service: str, account: int) -> None:
+    """讀不到這個帳號的用量（網站改版、服務不支援、視窗開著…）：記下時間，一天內不再為了挑帳號去讀"""
+    update_state(lambda s: s.setdefault("usage_tried", {}).setdefault(service, {}).__setitem__(str(account), time.time()))
+
+
+def last_usage_try(service: str, account: int, state: dict | None = None) -> float:
+    """上次為了這個帳號的用量做了什麼的時間：讀到、讀不到、或確定沒登入（取最新的那個；都沒有就 0）"""
+    state = load_state() if state is None else state
+    key = str(account)
+    times = [(state.get("usage", {}).get(service, {}).get(key) or {}).get("checked_at", 0),
+             (state.get("usage_tried") or {}).get(service, {}).get(key, 0)]
+    login = last_login(service, account, state)
+    if login and not login.get("ok"):
+        times.append(login.get("at", 0))
+    return float(max(times))
 
 
 # ---- 帳號管理：名字、停用、移除（kit accounts）----
@@ -212,9 +258,13 @@ def in_use(account: int) -> bool:
 
 
 def record_login(service: str, account: int, ok: bool) -> None:
-    """記下最近一次檢查的結果（kit accounts 不用重新檢查就能列出來）"""
-    update_state(lambda s: s.setdefault("login", {}).setdefault(service, {}).__setitem__(
-        str(account), {"ok": ok, "at": time.time()}))
+    """記下最近一次檢查的結果（kit accounts 不用重新檢查就能列出來；沒登入的帳號挑帳號時排最後）。
+    登入成功時也拿掉「讀不到用量」的時間：剛重新登入的帳號，下次畫圖前就會讀它的用量。"""
+    def change(s):
+        s.setdefault("login", {}).setdefault(service, {})[str(account)] = {"ok": ok, "at": time.time()}
+        if ok:
+            (s.get("usage_tried") or {}).get(service, {}).pop(str(account), None)
+    update_state(change)
 
 
 def last_login(service: str, account: int, state: dict | None = None) -> dict | None:
@@ -228,7 +278,7 @@ def forget(account: int) -> None:
     def change(state):
         (state.get("names") or {}).pop(key, None)
         state["disabled"] = [n for n in state.get("disabled", []) if int(n) != account]
-        for group in ("usage", "spent", "login"):
+        for group in ("usage", "spent", "login", "used", "usage_tried"):
             for per_service in (state.get(group) or {}).values():
                 per_service.pop(key, None)
     update_state(change)

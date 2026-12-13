@@ -183,7 +183,7 @@
         </div>
         <div class="row" style="margin-top:10px">
           <span class="label">用哪個</span>
-          <span class="select">自動（挑剩最多的）</span>
+          <span class="select">自動（帳號輪流用）</span>
           <span style="margin-left:auto"></span>
           <button class="btn primary big">開始畫圖</button>
         </div>
@@ -221,7 +221,7 @@
 <li>版面：左邊做事（畫圖 → 作品），右邊 340px 是帳號。分頁只有「畫圖」「做影片」兩個，帳號一直在右邊看得到。</li>
 <li>一打開先顯示上次存下來的數字（<code>kit status --cached</code> 那份），右上角寫「N 分鐘前更新 · 更新中…」，背景一個帳號一個帳號重新讀，讀完的卡片馬上換數字。</li>
 <li>「形狀」就是比例：送出時把「橫式 16:9」這類字加進描述。沒寫到文字的話，自動加「畫面裡不要有文字和商標」（跟 AGENTS.md 一樣），不用顯示給使用者看。</li>
-<li>「用哪個」：自動（預設，挑剩最多的，跟 <code>kit draw</code> 一樣先 Muse）／Muse／Gemini。
+<li>「用哪個」：自動（預設，帳號輪流用，跟 <code>kit draw</code> 一樣先 Muse）／Muse／Gemini。
 自動的時候，Muse 每個帳號都沒畫出來，就自己改用 Gemini 再畫一次（AGENTS.md 叫 AI 做的事），log 寫「Muse 都沒有畫出來，改用 Gemini 試試…」。
 Gemini 每個帳號都沒登入就不換。</li>
 <li>描述框按 Enter 是換行（打中文選字也要按 Enter），Ctrl+Enter 才是開始畫圖。</li>

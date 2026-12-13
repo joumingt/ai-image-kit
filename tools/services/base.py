@@ -13,6 +13,10 @@ class NotReady(Exception):
     """這個帳號不能用（沒登入、專用 Chrome 視窗還開著…）。訊息是給使用者看的。"""
 
 
+class NotLoggedIn(NotReady):
+    """這個帳號確定沒有登入（或登入過期了）：挑帳號時排到最後，等重新登入（runner.py）"""
+
+
 class Unsupported(Exception):
     """這個服務不支援這件事（例如不能做影片、讀不到剩餘額度）。"""
 

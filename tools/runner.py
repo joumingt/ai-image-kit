@@ -9,37 +9,42 @@ step 是給程式看的進度（視窗程式用來標出正在用哪個帳號、
 import time
 from pathlib import Path
 
-from accounts import (account_order, accounts, cached_usage, disabled, enabled_accounts, login_hint, mark_ok, mark_spent,
-                      record_login, save_usage)
-from services import SERVICES, NotReady, Service, Unsupported
+from accounts import (account_order, accounts, disabled, enabled_accounts, last_usage_try, load_state, login_hint,
+                      mark_spent, mark_used, note_usage_failed, record_login, save_usage)
+from services import SERVICES, NotLoggedIn, NotReady, Service
 import updater
 
 ROOT = Path(__file__).resolve().parent.parent
 IMG = ROOT / "img"
-USAGE_MAX_AGE = 24 * 3600  # 記下的用量超過一天才在畫圖前重新查（一天最多多等一次）
+USAGE_MAX_AGE = 24 * 3600  # 一個帳號的用量一天最多為了挑帳號讀一次（讀到、讀不到、沒登入都算讀過）
 
 
 def refresh_usage(svc: Service, account: int) -> bool:
-    """重新讀這個帳號的剩餘額度並記下來；讀不到（沒登入、服務不支援、網站改版）就算了，不影響畫圖"""
+    """重新讀這個帳號的剩餘額度並記下來；讀不到（沒登入、服務不支援、網站改版）就算了，不影響畫圖。
+    讀不到也記下時間（沒登入的記成「沒登入」），一天內不再為了挑帳號去讀它。"""
     try:
         save_usage(svc.key, account, svc.usage(account))
-        return True
-    except (NotReady, Unsupported):
+    except NotLoggedIn:
+        record_login(svc.key, account, False)
         return False
-    except Exception:  # noqa: BLE001
+    except Exception:  # noqa: BLE001  NotReady（視窗開著）、Unsupported、網站改版…
+        note_usage_failed(svc.key, account)
         return False
+    record_login(svc.key, account, True)
+    return True
 
 
 def refresh_stale(svc: Service, say=print) -> None:
-    """有兩個以上帳號時，挑帳號要靠剩餘額度：記下的數字太舊（或沒有）就先查一次。只有一個帳號不用挑，不查。"""
+    """有兩個以上帳號時，挑帳號要靠剩餘額度：記下的數字太舊（或沒有）就先查一次。只有一個帳號不用挑，不查。
+    確定沒登入、或讀不到用量的帳號，上次試過不到一天就不再試（不然每張圖都要多等）。"""
     found = enabled_accounts()
     if len(found) < 2:
         return
-    now = time.time()
-    stale = [n for n in found if now - (cached_usage(svc.key, n) or {}).get("checked_at", 0) > USAGE_MAX_AGE]
+    now, state = time.time(), load_state()
+    stale = [n for n in found if now - last_usage_try(svc.key, n, state) > USAGE_MAX_AGE]
     if not stale:
         return
-    say(f"先看一下每個 {svc.name} 帳號還剩多少，好挑剩最多的（一天最多一次，大約 {len(stale) * 8} 秒）…")
+    say(f"先看一下每個 {svc.name} 帳號還剩多少，好挑要用哪個（一天最多一次，大約 {len(stale) * 8} 秒）…")
     for n in stale:
         refresh_usage(svc, n)
 
@@ -50,7 +55,8 @@ def _no_step(kind: str, account: int | None = None) -> None:
 
 def make(svc: Service, prompt: str, say=print, out_dir: Path = IMG, retry: bool = True,
          job: str = "draw", step=_no_step) -> tuple[int, list[Path]]:
-    """先用「還沒用完、剩最多」的帳號畫（job="video" 是做影片），失敗就換下一個，成功就停。回傳 (結束代碼, 新檔案)。
+    """照 accounts.account_order 的順序試帳號（有剩的輪流用；job="video" 是做影片），失敗就換下一個，成功就停。
+    回傳 (結束代碼, 新檔案)。
     全部失敗、而且有帳號不是因為額度用完（可能是網站改版、工具要更新）：先看工具有沒有新版，換好就再做一次（retry）。
     影片的次數跟畫圖分開算：影片用完不會讓這個帳號不能畫圖（用完的紀錄記在「服務:video」）。"""
     video = job == "video"
@@ -67,13 +73,15 @@ def make(svc: Service, prompt: str, say=print, out_dir: Path = IMG, retry: bool 
         try:
             result = (svc.video if video else svc.draw)(n, prompt, out_dir, say)
         except NotReady as e:
+            if isinstance(e, NotLoggedIn):  # 記下來：下次排到最後，不再先試它
+                record_login(svc.key, n, False)
             say(f"{svc.label(n)}：跳過，{e}")
             step("skip", n)
             continue
         tried = True
         step(result.status, n)
         if result.status == "ok":
-            mark_ok(spent_key, n)
+            mark_used(svc.key, n, spent_key)
             say("\n影片做好了：" if video else "\n畫好了：")
             for path in result.files:
                 say(f"  {path}")

@@ -99,7 +99,7 @@ AI 會照 `AGENTS.md` 一步一步做，每一步都會跟你說結果：
 跟 AI 說「**我還有第二個帳號，幫我登入**」。它會再打開一個「第二個帳號專用」的 Chrome 視窗：在 Muse 分頁登入另一個 Muse 帳號、在 Gemini 分頁登入另一個 Google 帳號
 （只有一種有第二個帳號的話，另一個分頁不用登入），登入好把視窗關掉、跟它說「好了」。第三個帳號也一樣。
 
-之後畫圖時，**會先用剩最多的帳號；一個帳號的額度用完、或沒給圖，會自己換下一個帳號**，不用你做什麼。用完的帳號到它恢復的時間（Muse 每週、Gemini 5 小時或每週）就會再拿來用。
+之後畫圖時，**還有剩的帳號會輪流用；一個帳號的額度用完、或沒給圖，會自己換下一個帳號**，不用你做什麼。快用完（剩不到 20%）的帳號會留到最後才用，沒登入的帳號也不會一直去試。用完的帳號到它恢復的時間（Muse 每週、Gemini 5 小時或每週）就會再拿來用。
 
 帳號多了以後，也可以跟 AI 說：
 
@@ -222,7 +222,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/kit.ps1 video "一隻�
 | `tools/app.py`、`tools/ui/` | 「AI 畫圖」視窗。一個只給這台電腦用的小網頁服務（只綁 127.0.0.1，別台電腦連不到、不用管理員權限），用 Chrome 的 App 模式打開，用它自己的 Chrome 身分（`%USERPROFILE%\.ai-image-kit\app-chrome`）。讀剩多少、檢查登入都是呼叫 `kit.py status`，跟 AI 下的指令同一套。別的網頁叫不動它（要有打開視窗時給的通行碼）。視窗關掉它就結束 |
 | `tools/chrome_login.py` | **重點在這支**。在背景開那個專用的 Chrome 身分，從 Chrome 裡讀出網站的登入狀態（cookie），讀完就關掉。cookie 只放在記憶體裡 |
 | `tools/accounts.py` | 有哪些帳號、各還剩多少、哪個帳號用完了到什麼時候恢復（記在 `.ai-chrome-state.json`，只有帳號編號、名字、數字和時間，沒有登入資料）；移除帳號時把專用 Chrome 身分丟到資源回收筒 |
-| `tools/runner.py` | 畫圖時挑帳號：先用剩最多的；額度用完、或沒給圖，就換下一個 |
+| `tools/runner.py` | 畫圖時挑帳號：有剩的輪流用（順序規則在 `tools/accounts.py` 的 `account_order`）；額度用完、或沒給圖，就換下一個 |
 | `tools/status.py` | `kit status`：每個帳號還剩多少。Muse 是在背景打開 Muse 網頁的「訂閱」頁讀「已使用 N%」；Gemini 是登入時 Gemini 本來就會回傳用量 |
 | `tools/services/` | 一個服務一個檔案。`muse.py`：把登入狀態交給 muse-cli 叫 Muse 畫圖、做影片（muse-cli 一定要從檔案讀 cookie，所以每次開一個暫存資料夾給它，**跑完整個刪掉**）；`gemini.py`：把登入狀態交給 gemini-webapi 叫 Gemini 畫圖、做影片（Google 不讓別的程式直接下載畫好的圖和影片，所以改用那個帳號的專用 Chrome 去拿） |
 | `tools/updater.py` | 自動更新。懶人包自己：每天看一次這個 repo 的 Releases，有新版就下載、比對 SHA-256、解壓縮到暫存資料夾試跑，過了才換（先備份，換完不能跑就換回來；不碰 `img`）。畫圖工具：每天最多看一次 PyPI，有新版先用 uv 暫時下載來試（不花額度的檢查），能用才換、換不上去就裝回原本的版本。紀錄在 `%USERPROFILE%\.ai-image-kit\` |

@@ -285,7 +285,7 @@ function formCard(kind) {
       onclick: () => { ui.shape[kind] = value; draw(true); } })));
   const select = h("select", { class: "select", "aria-label": "用哪個",
     onchange: (e) => { ui.service[kind] = e.target.value; draw(true); } },
-  h("option", { value: "auto", text: "自動（挑剩最多的）" }),
+  h("option", { value: "auto", text: "自動（帳號輪流用）" }),
   S.makers[kind].map((m) => h("option", { value: m.key, text: m.name })));
   select.value = ui.service[kind];
   return h("div", { class: "card" },

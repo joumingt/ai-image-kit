@@ -16,7 +16,7 @@ from pathlib import Path
 from accounts import login_hint, looks_like_limit
 from chrome_login import LoginError, NoLogin, probe_page, read_cookies
 
-from .base import Check, NotReady, Result, Service
+from .base import Check, NotLoggedIn, NotReady, Result, Service
 
 # 剩餘額度：muse-cli 沒有這個功能。Muse 網頁「設定 → 訂閱」(/subscriptions) 會顯示「已使用 N%」，
 # 資料是網頁用 Next.js server action（POST，帶 Next-Action header）拿的，回應裡有 percentUsed、resetsAt、tierId。
@@ -107,7 +107,7 @@ def run_muse(args: list[str], account: int = 1, capture: bool = False, echo: boo
     except LoginError as e:
         raise NotReady(str(e))
     if "hatch_sess" not in cookies:
-        raise NotReady(f"還沒登入（或登入過期了）：{login_hint(account)}")
+        raise NotLoggedIn(f"還沒登入（或登入過期了）：{login_hint(account)}")
     home = tempfile.mkdtemp(prefix="muse-")
     try:
         config = Path(home) / ".config" / "muse-cli"
@@ -204,7 +204,7 @@ class Muse(Service):
             body, text = probe_page(USAGE_URL, account, lambda b: '"percentUsed"' in b,
                                     need_cookie=("https://muse.ai/", "hatch_sess"))
         except NoLogin:
-            raise NotReady(f"還沒登入（或登入過期了）：{login_hint(account)}")
+            raise NotLoggedIn(f"還沒登入（或登入過期了）：{login_hint(account)}")
         except LoginError as e:
             raise NotReady(str(e))
         return parse_usage(body, text)
