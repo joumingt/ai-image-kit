@@ -68,9 +68,18 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/kit.ps1 <指令> [參�
 3. 之後 `kit draw`、`kit gemini` 會**自己照順序換帳號**：額度用完、或沒給圖，就換下一個；今天用完的帳號排到最後，隔天自動恢復。不用另外做什麼。
 4. `kit muse` 的其他指令預設用第 1 個帳號，要看別的帳號加 `--account 2`（例如 `kit muse --account 2 history --limit 3`）。
 
+## 使用者問「還剩多少」「哪個帳號還能用」時
+
+1. 先跟使用者說「查一下每個帳號還剩多少，一個帳號大約 15 秒」，再執行 `kit status`。
+2. 把結果用白話轉述：每個帳號、每個服務「還剩幾 %、什麼時候恢復」。Muse 是**每週**恢復；Gemini 有「5 小時」和「每週」兩種，兩種都要還有剩才畫得出來。
+3. 只想看上次查到的數字（不用等）：`kit status --cached`。要給程式讀：加 `--json`。
+4. 某個服務顯示「暫時看不到剩多少」：網站可能改版了，**畫圖照常可以用**，跟使用者說不用擔心。
+5. Gemini 的用量是 Gemini 整體的用量（聊天也算），不是只算畫圖張數。
+
 ## 其他指令
 
 - 確認登入：`kit check`（每個帳號一行）
+- 剩餘額度：`kit status`（每個帳號、每個服務一段；`--cached` 只看上次記下的，`--json` 給程式讀）
 - muse-cli 的其他功能：`kit muse <指令>`，例如 `kit muse history --limit 3`
 
 ## 不要做的事

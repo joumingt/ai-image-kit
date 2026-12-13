@@ -8,17 +8,20 @@
   uv run tools/kit.py draw [--via 服務] "描述"   畫一張圖（沒寫 --via 就用 Muse）
   uv run tools/kit.py check                      每個帳號、每個服務有沒有登入
   uv run tools/kit.py login [N]                  打開第 N 個帳號的專用 Chrome 視窗讓使用者登入
+  uv run tools/kit.py status [--json] [--cached] 每個帳號還剩多少額度（--cached：只看上次記下的，不重新查）
   uv run tools/kit.py muse [--account N] <…>     muse-cli 的其他指令
 
 服務：muse、gemini（清單在 tools/services/__init__.py）。
 """
+import json
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import runner  # noqa: E402
-from accounts import MAX_ACCOUNTS  # noqa: E402
+import status  # noqa: E402
+from accounts import MAX_ACCOUNTS, accounts, login_hint  # noqa: E402
 from chrome_login import LoginError, open_window  # noqa: E402
 from services import SERVICES, get  # noqa: E402
 
@@ -70,6 +73,26 @@ def cmd_login(args: list[str]) -> int:
     return 0
 
 
+def cmd_status(args: list[str]) -> int:
+    as_json, cached = "--json" in args, "--cached" in args
+    keys = [a for a in args if not a.startswith("--")]
+    services = [get(k) for k in keys] if keys else SERVICES
+    if not accounts():
+        if as_json:
+            print(json.dumps({"accounts": []}, ensure_ascii=False))
+        else:
+            print(f"還沒有任何帳號：{login_hint()}")
+        return 1
+    if not as_json and not cached:
+        print(f"正在看每個帳號還剩多少（{len(accounts())} 個帳號，每個大約要 15 秒）…\n")
+    rows = status.collect(fresh=not cached, services=services)
+    if as_json:
+        print(json.dumps({"accounts": rows}, ensure_ascii=False, indent=2))
+    else:
+        print(status.render(rows, services))
+    return 0
+
+
 def cmd_muse(args: list[str]) -> int:
     account = 1
     if len(args) >= 2 and args[0] in ("--account", "-a") and args[1].isdigit():
@@ -80,7 +103,7 @@ def cmd_muse(args: list[str]) -> int:
     return get("muse").passthrough(args, account)
 
 
-COMMANDS = {"draw": cmd_draw, "check": cmd_check, "login": cmd_login, "muse": cmd_muse}
+COMMANDS = {"draw": cmd_draw, "check": cmd_check, "login": cmd_login, "status": cmd_status, "muse": cmd_muse}
 
 
 def main(argv: list[str] | None = None) -> int:

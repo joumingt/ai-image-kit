@@ -5,6 +5,7 @@
 #   setup            安裝 uv 和 muse-cli，先下載畫圖要用的套件（已經有的會跳過）
 #   login [N]        打開「專用的 Chrome 視窗」，讓使用者登入 Muse 和 Google（N＝第幾個帳號，沒寫是第 1 個）
 #   check            確認每個帳號的 Muse、Gemini 有沒有登入
+#   status [--json]  每個帳號還剩多少額度、什麼時候恢復（--json 給程式讀；--cached 只看上次記下的）
 #   draw "描述"      叫 Muse 畫一張圖（有好幾個帳號時，額度用完或沒給圖自動換下一個）
 #   gemini "描述"    叫 Gemini 畫一張圖（同上）
 #   open [檔案]      打開一張圖（沒給檔名就打開 img 裡最新的那張）
@@ -73,6 +74,7 @@ switch ($Cmd) {
   }
   "login" { Invoke-Kit (@("login") + $Rest) }
   "check" { Invoke-Kit @("check") }
+  "status" { Invoke-Kit (@("status") + $Rest) }
   "open" {
     $f = if ($Rest.Count -gt 0) { Get-Item -LiteralPath $Rest[0] -ErrorAction SilentlyContinue } else {
       Get-ChildItem img -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -ne ".gitkeep" } | Sort-Object LastWriteTime -Descending | Select-Object -First 1 }
@@ -85,7 +87,7 @@ switch ($Cmd) {
   "gemini" { Invoke-Kit (@("draw", "--via", "gemini") + $Rest) }
   "muse" { Invoke-Kit (@("muse") + $Rest) }
   default {
-    Write-Output "用法：powershell -NoProfile -ExecutionPolicy Bypass -File tools/kit.ps1 <setup|login [N]|check|draw|gemini|open|muse> [參數]"
+    Write-Output "用法：powershell -NoProfile -ExecutionPolicy Bypass -File tools/kit.ps1 <setup|login [N]|check|status|draw|gemini|open|muse> [參數]"
     exit 0
   }
 }

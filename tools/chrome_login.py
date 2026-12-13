@@ -109,8 +109,69 @@ class _Session:
                 return
         raise TimeoutError
 
+    def pump(self, on_event, seconds: float) -> None:
+        """在 seconds 秒內把收到的事件都交給 on_event（沒事件也不會卡住超過 seconds）"""
+        deadline = time.time() + seconds
+        self.ws.settimeout(0.5)
+        try:
+            while time.time() < deadline:
+                try:
+                    msg = json.loads(self.ws.recv())
+                except websocket.WebSocketTimeoutException:
+                    continue
+                if "method" in msg:
+                    on_event(msg["method"], msg.get("params", {}))
+        finally:
+            self.ws.settimeout(60)
+
     def close(self) -> None:
         self.ws.close()
+
+
+class NoLogin(LoginError):
+    """這個帳號的專用 Chrome 裡沒有登入那個網站"""
+
+
+def probe_page(url: str, account: int, want, need_cookie: tuple[str, str] | None = None,
+               timeout: float = 30) -> tuple[str | None, str]:
+    """用第 account 個帳號的專用 Chrome（背景）打開 url，等網頁自己發出的 POST 回應裡有 want(內容) 為真的那一筆。
+    回傳 (那筆回應的內容，沒等到就是 None, 頁面上的文字)。只讀資料，不按任何按鈕。
+    need_cookie＝(網址, cookie 名稱)：開網頁前先確認有登入，沒有就丟 NoLogin（不用白等）。"""
+    with _debug_chrome(account, "about:blank") as port:
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/json/list", timeout=10) as res:
+            page = next(t for t in json.load(res) if t.get("type") == "page")
+        session = _Session(page["webSocketDebuggerUrl"])
+        try:
+            posts, finished = set(), []
+
+            def on_event(method, params):
+                if method == "Network.requestWillBeSent" and params["request"].get("method") == "POST":
+                    posts.add(params["requestId"])
+                elif method == "Network.loadingFinished" and params["requestId"] in posts:
+                    finished.append(params["requestId"])
+
+            session.call("Network.enable", on_event=on_event)
+            if need_cookie:
+                cookies = session.call("Network.getCookies", {"urls": [need_cookie[0]]}, on_event=on_event).get("cookies", [])
+                if not any(c["name"] == need_cookie[1] for c in cookies):
+                    raise NoLogin("還沒登入（或登入過期了）")
+            session.call("Page.navigate", {"url": url}, on_event=on_event)
+            found, checked, deadline = None, set(), time.time() + timeout
+            while found is None and time.time() < deadline:
+                session.pump(on_event, 1)
+                for rid in finished:
+                    if rid in checked:
+                        continue
+                    checked.add(rid)
+                    body = session.call("Network.getResponseBody", {"requestId": rid}, on_event=on_event).get("body", "")
+                    if want(body):
+                        found = body
+                        break
+            text = session.call("Runtime.evaluate", {"expression": "document.body ? document.body.innerText : ''",
+                                                     "returnByValue": True}, on_event=on_event)
+            return found, (text.get("result", {}).get("value") or "")
+        finally:
+            session.close()
 
 
 def read_cookies(url: str, keep, account: int = 1) -> dict:

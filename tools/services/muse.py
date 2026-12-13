@@ -2,8 +2,10 @@
 
 muse-cli 一定要從檔案讀 cookie，所以每次開一個暫存資料夾給它用，跑完整個刪掉：cookie 不會留在硬碟上。
 """
+import datetime
 import hashlib
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -11,9 +13,60 @@ import time
 from pathlib import Path
 
 from accounts import login_hint, looks_like_limit
-from chrome_login import LoginError, read_cookies
+from chrome_login import LoginError, NoLogin, probe_page, read_cookies
 
 from .base import Check, NotReady, Result, Service
+
+# 剩餘額度：muse-cli 沒有這個功能。Muse 網頁「設定 → 訂閱」(/subscriptions) 會顯示「已使用 N%」，
+# 資料是網頁用 Next.js server action（POST，帶 Next-Action header）拿的，回應裡有 percentUsed、resetsAt、tierId。
+# action 的代號每次 Muse 改版都會變，所以不寫死：打開那一頁，認出內容裡有 percentUsed 的那筆回應。
+# 等不到那筆回應時，改讀頁面上的字（「已使用 49%」「每週上限會於 12月17日重設」）。
+USAGE_URL = "https://muse.ai/subscriptions"
+
+
+def _plan_name(tier: str | None, text: str) -> str:
+    if (tier and "free" in tier.lower()) or "免費方案" in text or re.search(r"free plan", text, re.I):
+        return "免費方案"
+    if tier:
+        return tier.removeprefix("hatch_").replace("_", " ").title() + " 方案"
+    return ""
+
+
+def _window_label(text: str) -> str:
+    if re.search(r"每週|weekly", text, re.I):
+        return "每週"
+    if re.search(r"每月|monthly", text, re.I):
+        return "每月"
+    return "目前"
+
+
+def _reset_from_text(text: str) -> int | None:
+    """「每週上限會於 12月17日重設」→ 那天 0 點（只在讀不到回應時用）"""
+    m = re.search(r"(\d{1,2})\s*月\s*(\d{1,2})\s*日\s*重設", text)
+    if not m:
+        return None
+    today = datetime.date.today()
+    day = datetime.date(today.year, int(m.group(1)), int(m.group(2)))
+    if day < today:
+        day = day.replace(year=today.year + 1)
+    return int(datetime.datetime.combine(day, datetime.time()).timestamp())
+
+
+def parse_usage(body: str | None, text: str) -> dict:
+    tier = re.search(r'"tierId":\s*"([^"]+)"', body or "")
+    tier = tier.group(1) if tier else None
+    plan, label = _plan_name(tier, text), _window_label(text)
+    if body and re.search(r'"state":\s*"UNLIMITED"', body):
+        return {"plan": plan, "windows": [], "unlimited": True}
+    used = re.search(r'"percentUsed":\s*([0-9.]+)', body or "")
+    if used:
+        resets = re.search(r'"resetsAt":\s*([0-9]{9,})', body)
+        return {"plan": plan, "windows": [{"label": label, "used": round(float(used.group(1))),
+                                           "resets_at": int(resets.group(1)) if resets else None}]}
+    used = re.search(r"已使用\s*(\d+)\s*%", text) or re.search(r"(\d+)\s*%\s*used", text, re.I)
+    if used:
+        return {"plan": plan, "windows": [{"label": label, "used": int(used.group(1)), "resets_at": _reset_from_text(text)}]}
+    raise RuntimeError("Muse 的訂閱頁面上找不到用量")
 
 
 def find_muse_cli() -> str:
@@ -108,6 +161,16 @@ class Muse(Service):
         if looks_like_limit(out):
             return Result("limit", message=f"{self.label(account)}：看起來額度用完了，換下一個帳號")
         return Result("fail", message=f"{self.label(account)}：沒有收到圖，換下一個帳號試試")
+
+    def usage(self, account: int) -> dict:
+        try:
+            body, text = probe_page(USAGE_URL, account, lambda b: '"percentUsed"' in b,
+                                    need_cookie=("https://muse.ai/", "hatch_sess"))
+        except NoLogin:
+            raise NotReady(f"還沒登入（或登入過期了）：{login_hint(account)}")
+        except LoginError as e:
+            raise NotReady(str(e))
+        return parse_usage(body, text)
 
     def all_failed_text(self) -> str:
         return ("每個 Muse 帳號都沒有給圖：可能是額度都用完了，或 Muse 回了文字（看上面的回覆）。"

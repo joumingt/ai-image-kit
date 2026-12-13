@@ -101,6 +101,10 @@ AI 會照 `AGENTS.md` 一步一步做，每一步都會跟你說結果：
 
 之後畫圖時，**一個帳號的額度用完、或沒給圖，會自己換下一個帳號**，不用你做什麼；今天用完的帳號隔天自動恢復。
 
+### 想知道每個帳號還剩多少？
+
+跟 AI 說「**還剩多少**」。它會一個帳號一個帳號查（一個帳號大約 15 秒），告訴你 Muse、Gemini 各還剩幾 %、什麼時候恢復。
+
 ## 5. 開始畫圖
 
 在 `ai-image-kit` 這個專案裡，用中文跟 AI 說，例如：
@@ -169,6 +173,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/kit.ps1 gemini "一隻
 | `tools/chrome_login.py` | **重點在這支**。在背景開那個專用的 Chrome 身分，從 Chrome 裡讀出網站的登入狀態（cookie），讀完就關掉。cookie 只放在記憶體裡 |
 | `tools/accounts.py` | 有哪些帳號、哪個帳號今天額度用完了（記在 `.ai-chrome-state.json`，只有帳號編號和日期，沒有登入資料） |
 | `tools/runner.py` | 畫圖時照順序換帳號：額度用完、或沒給圖，就換下一個 |
+| `tools/status.py` | `kit status`：每個帳號還剩多少。Muse 是在背景打開 Muse 網頁的「訂閱」頁讀「已使用 N%」；Gemini 是登入時 Gemini 本來就會回傳用量 |
 | `tools/services/` | 一個服務一個檔案。`muse.py`：把登入狀態交給 muse-cli 叫 Muse 畫圖（muse-cli 一定要從檔案讀 cookie，所以每次開一個暫存資料夾給它，**跑完整個刪掉**）；`gemini.py`：把登入狀態交給 gemini-webapi 叫 Gemini 畫圖 |
 | `tools/muse.py`、`tools/gemini.py` | 舊的用法（`uv run tools/muse.py draw …`）還能跑，內容轉給上面的程式 |
 | `AGENTS.md`、`CLAUDE.md` | 給 AI 看的使用說明：要畫圖時跑哪個程式、不准叫你貼 cookie、出錯時怎麼跟你說 |

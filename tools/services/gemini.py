@@ -6,18 +6,52 @@ gemini-webapi 只在真的要用 Gemini 時才載入：只用 Muse 的指令不�
 """
 import asyncio
 import atexit
+import datetime
 import os
 import shutil
 import tempfile
 import time
 from pathlib import Path
 
-from accounts import login_hint, looks_like_limit
+from accounts import login_hint, looks_like_limit, save_usage
 from chrome_login import LoginError, fetch_with_chrome, read_cookies
 
 from .base import Check, NotReady, Result, Service
 
 EXT = {"image/png": ".png", "image/jpeg": ".jpg", "image/webp": ".webp"}
+TIER = {"FREE": "免費", "PRO": "Pro", "ULTRA": "Ultra", "PLUS": "Plus"}
+
+
+def _timestamp(iso: str | None) -> int | None:
+    try:
+        return int(datetime.datetime.fromisoformat(iso).timestamp()) if iso else None
+    except ValueError:
+        return None
+
+
+def usage_of(client) -> dict | None:
+    """gemini-webapi 在 client.init() 時就抓好了用量（usage_info）：方案、5 小時和每週各用了幾 %、什麼時候重置。
+    這是 Gemini 的整體用量（聊天也算），不是單算畫圖的張數。"""
+    info = getattr(client, "usage_info", None) or {}
+    tier = (info.get("tier") or {}).get("label")
+    windows = []
+    for key, label in (("current_5h", "5 小時"), ("weekly", "每週")):
+        w = info.get(key) or {}
+        if isinstance(w.get("usage_percentage"), (int, float)):
+            windows.append({"label": label, "used": int(w["usage_percentage"]), "resets_at": _timestamp(w.get("reset_at"))})
+    if not windows and not tier:
+        return None
+    return {"plan": TIER.get(tier, tier or ""), "windows": windows}
+
+
+def remember_usage(client, account: int) -> None:
+    """順便記下用量（檢查登入、畫圖時都已經連上了，不用另外花時間）；記不下來也不影響畫圖"""
+    try:
+        u = usage_of(client)
+        if u:
+            save_usage("gemini", account, u)
+    except Exception:  # noqa: BLE001
+        pass
 
 
 def use_temp_cookie_cache() -> None:
@@ -80,6 +114,7 @@ class Gemini(Service):
     def check(self, account: int, say=print) -> Check:
         async def run():
             client = await open_client(account)
+            remember_usage(client, account)
             await client.close()
 
         try:
@@ -96,6 +131,7 @@ class Gemini(Service):
 
         label = self.label(account)
         client = await open_client(account)
+        remember_usage(client, account)
         try:
             say(f"{label} 畫圖中，{self.draw_wait}…")
             try:
@@ -119,6 +155,19 @@ class Gemini(Service):
             return Result("ok", [saved])
         finally:
             await client.close()
+
+    def usage(self, account: int) -> dict:
+        async def run():
+            client = await open_client(account)
+            try:
+                return usage_of(client)
+            finally:
+                await client.close()
+
+        u = asyncio.run(run())
+        if u is None:
+            raise RuntimeError("Gemini 沒有回傳用量")
+        return u
 
     def all_failed_text(self) -> str:
         return ("每個 Gemini 帳號都沒有畫出來：可能是今天的額度都用完了，或描述被拒絕（真人、品牌）。"
