@@ -656,16 +656,22 @@ class App:
     def work_action(self, action: str, body: dict) -> dict:
         if action == "folder":
             IMG.mkdir(exist_ok=True)
+            before = top_windows()
             os.startfile(str(IMG))  # 打開 img 資料夾
+            front_new_window(before, IMG)
             return {"ok": True}
         path = work_file(body.get("name"))
         if not path:
             return {"ok": False, "error": "找不到這個檔案（可能已經搬走或刪掉了）"}
         if action == "open":
+            before = top_windows()
             os.startfile(str(path))  # 只會是 img 裡的圖或影片（work_file 檢查過副檔名）
+            front_new_window(before, None)
             return {"ok": True}
         if action == "reveal":
+            before = top_windows()
             subprocess.Popen(f'explorer /select,"{path}"')  # 打開 img 並選好這個檔案
+            front_new_window(before, IMG)
             return {"ok": True}
         if action == "png":
             return self.save_png(path, body.get("data"))
@@ -1157,6 +1163,56 @@ def bring_to_front(hwnd: int) -> bool:
     user32.keybd_event(0x12, 0, 0, 0)
     user32.keybd_event(0x12, 0, 2, 0)
     return bool(user32.SetForegroundWindow(hwnd))
+
+
+def top_windows() -> dict[int, tuple[str, str]]:
+    """看得到的最上層視窗：{hwnd: (類別, 標題)}（不算沒有標題的、工具列那種小視窗、附屬在別的視窗下的）"""
+    try:
+        from ctypes import wintypes
+        user32 = ctypes.windll.user32
+    except (AttributeError, ImportError):
+        return {}
+    found: dict[int, tuple[str, str]] = {}
+
+    @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    def each(hwnd, _):
+        if user32.IsWindowVisible(hwnd) and not user32.GetWindow(hwnd, 4) and not user32.GetWindowLongW(hwnd, -20) & 0x80:
+            title, cls = ctypes.create_unicode_buffer(256), ctypes.create_unicode_buffer(64)
+            user32.GetWindowTextW(hwnd, title, 256)
+            user32.GetClassNameW(hwnd, cls, 64)
+            if title.value and title.value != TITLE:
+                found[hwnd] = (cls.value, title.value)
+        return True
+
+    user32.EnumWindows(each, 0)
+    return found
+
+
+def front_new_window(before: dict[int, tuple[str, str]], folder: Path | None, wait: float = 8) -> None:
+    """按「打開資料夾」「打開」之後，檔案總管、看圖程式的視窗會開在「AI 畫圖」後面（Windows 只讓使用者正在用的程式
+    把視窗放到最前面），使用者以為沒反應。在背景等那個新視窗出來（最多 wait 秒），把它帶到前面。
+    folder：打開的是資料夾時，先找檔案總管的視窗；檔案總管沿用已經開著的那個 img 視窗時，就把那個帶到前面。"""
+    if not before and not folder:
+        return
+
+    def run():
+        deadline = time.time() + wait
+        now: dict[int, tuple[str, str]] = {}
+        while time.time() < deadline:
+            now = top_windows()
+            new = [h for h in now if h not in before]
+            if folder:
+                new = [h for h in new if now[h][0] == "CabinetWClass"] or new
+            if new:
+                bring_to_front(new[-1])
+                return
+            time.sleep(0.15)
+        if folder:
+            same = [h for h, (cls, title) in now.items() if cls == "CabinetWClass" and title in (folder.name, str(folder))]
+            if same:
+                bring_to_front(same[0])
+
+    threading.Thread(target=run, daemon=True).start()
 
 
 def show_running(no_window: bool) -> int:
