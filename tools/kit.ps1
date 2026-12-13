@@ -14,7 +14,9 @@
 #   muse [--account N] <其他指令>  muse-cli 的其他功能（例如 muse history --limit 3）
 #   update           現在就看懶人包、muse-cli、gemini-webapi 有沒有新版（平常每天自動在背景看一次；先試用，能用才換）
 #   version          懶人包和畫圖工具現在的版本
-#   doctor           檢查這台電腦能不能用懶人包（公司電腦被鎖住、沒有 Chrome、網路被擋…）
+#   doctor [--json]  檢查這台電腦能不能用懶人包（公司電腦被鎖住、沒有 Chrome、網路被擋…；--json 給視窗程式讀）
+#   app              打開「AI 畫圖」視窗（新增帳號、看還剩多少；已經開著就帶到前面）
+#   shortcut         在桌面建立「AI 畫圖」圖示（setup 會自己建；圖示不見了或懶人包搬了位置再執行）
 #
 # 多個帳號：一個帳號一個專用的 Chrome 身分（第 1 個 %USERPROFILE%\.ai-chrome、第 2 個 .ai-chrome-2…），
 # 每個身分裡登入一組 Muse 和 Google 帳號；只有 Muse 或只有 Google 有第二個帳號也可以，另一個分頁不登入就好。
@@ -62,6 +64,43 @@ function Invoke-Kit([string[]]$KitArgs) {
   exit $LASTEXITCODE
 }
 
+# uvw.exe：跟 uv 一樣，但不會跳出黑色視窗（uv 0.13 起跟 uv.exe 放在一起）
+function Find-Uvw {
+  $uv = Find-Uv
+  if (-not $uv) { return $null }
+  $w = Join-Path (Split-Path -Parent $uv) "uvw.exe"
+  if (Test-Path -LiteralPath $w) { return $w }
+  $c = Get-Command uvw -ErrorAction SilentlyContinue
+  if ($c) { return $c.Source }
+  return $null
+}
+
+# 在桌面建立「AI 畫圖」捷徑，回傳捷徑的路徑（沒建成回 $null）。在自己電腦上建的捷徑，點了不會跳 Windows 的藍色警告
+function New-DesktopShortcut {
+  $desktop = if ($env:AI_KIT_DESKTOP) { $env:AI_KIT_DESKTOP } else { [Environment]::GetFolderPath("Desktop") }
+  if (-not $desktop -or -not (Test-Path -LiteralPath $desktop)) { return $null }
+  $lnk = Join-Path $desktop "AI 畫圖.lnk"
+  try {
+    $s = (New-Object -ComObject WScript.Shell).CreateShortcut($lnk)
+    $uvw = Find-Uvw
+    if ($uvw) {
+      $s.TargetPath = $uvw
+      $s.Arguments = "run -q `"$Kit\tools\app.py`""
+    } else {  # 舊版 uv 沒有 uvw：改用 PowerShell（會閃一下黑色視窗）
+      $s.TargetPath = Join-Path $PSHOME "powershell.exe"
+      $s.Arguments = "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$Kit\tools\kit.ps1`" app"
+      $s.WindowStyle = 7
+    }
+    $s.WorkingDirectory = $Kit
+    $s.IconLocation = "$Kit\tools\ui\icon.ico,0"
+    $s.Description = "AI 畫圖：新增帳號、看每個帳號還剩多少"
+    $s.Save()
+    return $lnk
+  } catch {
+    return $null
+  }
+}
+
 # setup 失敗時：印出錯誤的最後幾行，再檢查一次這台電腦，說明可能的原因
 function Show-SetupFailure([string]$Detail = "") {
   if ($Detail) {
@@ -77,14 +116,14 @@ function Show-SetupFailure([string]$Detail = "") {
 switch ($Cmd) {
   "setup" {
     if (-not (Test-Path "tools\kit.py")) { Write-Output "[錯誤] 這裡不是懶人包資料夾（找不到 tools\kit.py）。"; exit 1 }
-    Write-Output "[0/3] 先檢查這台電腦（大約 10 秒）..."
+    Write-Output "[0/4] 先檢查這台電腦（大約 10 秒）..."
     Invoke-Doctor -Quiet
     if ($script:DoctorProblems -eq 0) { Write-Output "      沒問題" }
     $blocked = $script:DoctorProblems
     if (Find-Uv) {
-      Write-Output "[1/3] 已經有 uv，跳過"
+      Write-Output "[1/4] 已經有 uv，跳過"
     } else {
-      Write-Output "[1/3] 安裝 uv（用 Windows 內建的 winget，從官方來源）..."
+      Write-Output "[1/4] 安裝 uv（用 Windows 內建的 winget，從官方來源）..."
       $winget = Get-Command winget -ErrorAction SilentlyContinue
       if ($winget) {
         & winget install --id astral-sh.uv -e --silent --accept-package-agreements --accept-source-agreements | Out-Null
@@ -96,25 +135,55 @@ switch ($Cmd) {
       if (-not (Find-Uv)) { Write-Output "[錯誤] uv 沒有裝好。"; Show-SetupFailure }
     }
     $uv = Find-Uv
-    Write-Output "[2/3] 安裝 muse-cli（開源，非 Muse 官方）..."
+    Write-Output "[2/4] 安裝 muse-cli（開源，非 Muse 官方）..."
     $r = Invoke-Probe $uv @("tool", "install", "--upgrade", "muse-cli")
     if (-not $r.Ok) { Write-Output "[錯誤] muse-cli 沒有裝好。"; Show-SetupFailure $r.Text }
     & $uv tool update-shell 2>&1 | Out-Null
-    Write-Output "[3/3] 先下載畫圖要用的套件（第一次比較久）..."
+    Write-Output "[3/4] 先下載畫圖要用的套件（第一次比較久）..."
     $runArgs = Get-RunArgs
     $r = Invoke-Probe $uv (@($runArgs) + @("tools\kit.py", "--help"))
     if (-not $r.Ok) { Write-Output "[錯誤] 畫圖要用的套件沒有裝好。"; Show-SetupFailure $r.Text }
+    $r = Invoke-Probe $uv @("run", "-q", "tools\app.py", "--check")
+    if (-not $r.Ok) { Write-Output "[錯誤] 視窗要用的套件沒有裝好。"; Show-SetupFailure $r.Text }
+    Write-Output "[4/4] 在桌面建立「AI 畫圖」圖示..."
+    $lnk = New-DesktopShortcut
+    if ($lnk) { Write-Output "      好了：$lnk" } else { Write-Output "      沒有建成（不影響畫圖；之後可以執行 shortcut 再試）" }
     if ($blocked) {
       Write-Output "安裝完成，但上面有 $blocked 個問題要先解決，懶人包才能用（看 ✗ 的說明）。"
       exit 1
     }
-    Write-Output "安裝完成。下一步：login（打開專用的 Chrome 視窗登入）"
+    Write-Output "安裝完成。下一步：login（打開專用的 Chrome 視窗登入）。之後也可以點桌面上的「AI 畫圖」圖示新增帳號、看還剩多少。"
     exit 0
   }
   "doctor" {
+    if ($Rest -contains "--json") {  # 給視窗程式讀：{"problems": [{"problem": 怎麼了, "fix": 要做什麼}]}
+      Invoke-Doctor -Quiet | Out-Null
+      ConvertTo-Json -InputObject @{ problems = @($script:DoctorItems) } -Depth 4 -Compress
+      exit ([int]($script:DoctorProblems -gt 0))
+    }
     Write-Output "檢查這台電腦能不能用懶人包（大約 10 到 20 秒）..."
     Invoke-Doctor
     exit ([int]($script:DoctorProblems -gt 0))
+  }
+  "app" {
+    $uv = Find-Uv
+    if (-not $uv) { Write-Output "找不到 uv：請先執行 setup"; exit 3 }
+    $env:AI_KIT_UV = $uv
+    $appArgs = @("run", "-q", "`"$Kit\tools\app.py`"")
+    $uvw = Find-Uvw
+    if ($uvw) {
+      Start-Process -FilePath $uvw -ArgumentList $appArgs -WorkingDirectory $Kit
+    } else {  # 舊版 uv 沒有 uvw：用 uv，把它的黑色視窗藏起來
+      Start-Process -FilePath $uv -ArgumentList $appArgs -WorkingDirectory $Kit -WindowStyle Hidden
+    }
+    Write-Output "已經打開「AI 畫圖」視窗（已經開著的話，會把它帶到前面）。"
+    exit 0
+  }
+  "shortcut" {
+    $lnk = New-DesktopShortcut
+    if (-not $lnk) { Write-Output "沒有建成桌面圖示（找不到桌面資料夾，或沒有權限）"; exit 1 }
+    Write-Output "好了：桌面上有「AI 畫圖」圖示了（$lnk）"
+    exit 0
   }
   "login" { Invoke-Kit (@("login") + $Rest) }
   "check" { Invoke-Kit @("check") }
@@ -135,7 +204,7 @@ switch ($Cmd) {
   "update" { Invoke-Kit (@("update") + $Rest) }
   "version" { Invoke-Kit @("version") }
   default {
-    Write-Output "用法：powershell -NoProfile -ExecutionPolicy Bypass -File tools/kit.ps1 <setup|login [N|new]|check|status|accounts|draw|gemini|video|open|muse|update|version|doctor> [參數]"
+    Write-Output "用法：powershell -NoProfile -ExecutionPolicy Bypass -File tools/kit.ps1 <setup|login [N|new]|check|status|accounts|draw|gemini|video|open|muse|update|version|doctor|app|shortcut> [參數]"
     exit 0
   }
 }

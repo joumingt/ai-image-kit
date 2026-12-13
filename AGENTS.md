@@ -20,8 +20,21 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/kit.ps1 <指令> [參�
    - 在 Muse 分頁登入；想用 Gemini 的話，在 Gemini 分頁登入 Google；跳出「要登入 Chrome 嗎」按「不用了」。
    - **兩個都登入好，把這個 Chrome 視窗整個關掉**，再回來跟你說「好了」。
 3. 等使用者說好了，`kit check`。看到「Muse：登入成功」就跟他說可以開始畫圖了。沒有成功的話，照下面「登入」那一節處理。
+   也跟他說：桌面上多了一個「AI 畫圖」圖示，點它可以自己新增帳號、看每個帳號還剩多少（見「打開視窗」那一節）。
 
 不需要使用者自己點任何檔案，也不要叫他去點 `.bat`。
+
+## 使用者要打開視窗、或說「桌面圖示不見了」時
+
+`kit setup` 會在桌面建立「AI 畫圖」圖示。點它會打開一個視窗：**新增帳號、看每個帳號還剩多少**，也可以幫帳號取名、停用、移除，不用打字。
+視窗只是輔助，跟你說話、你下 `kit` 指令還是主要的用法。
+
+- 使用者說「打開畫面」「打開視窗」：執行 `kit app`（馬上就回來，不用等）。已經開著的話，會把它帶到前面。
+- 「桌面圖示不見了」「點了沒反應」「懶人包搬到別的資料夾了」：執行 `kit shortcut` 重新建立圖示，再請他點一次。還是打不開：`kit doctor`。
+- 在視窗裡按「＋ 新增帳號」跟 `kit login new` 一樣：會跳出新的 Chrome 視窗，登入好**把那個 Chrome 視窗關掉**，視窗會自己檢查、顯示結果。
+- 視窗開著的時候，你照樣可以 `kit draw`、`kit status`：同一個帳號一次只做一件事，會自己排隊（最多等一兩分鐘）。
+- 視窗用的是它自己的 Chrome 身分（`%USERPROFILE%\.ai-image-kit\app-chrome`），跟帳號的專用身分、平常的 Chrome 都分開。不要刪這個資料夾。
+- 視窗顯示「這台電腦被公司鎖住了」：內容跟 `kit doctor` 一樣，照下面「裝不起來、公司的電腦」那一節處理；視窗上的「複製給 IT 的說明」可以直接貼給 IT。
 
 ## 使用者要畫圖時
 
@@ -101,6 +114,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/kit.ps1 <指令> [參�
 
 一個帳號一個專用的 Chrome 身分：第 1 個就是 `kit login` 開的那個，之後的帳號編號 2、3…（最多 9 個）。
 
+使用者也可以自己點桌面的「AI 畫圖」圖示 →「＋ 新增帳號」，照畫面做就好。由你來做的話：
+
 1. 執行 `kit login new`（新增一個帳號，自動用下一個空的編號；印出來的訊息會說是第幾個帳號），跟使用者說：這是**新帳號專用**的新 Chrome 視窗，
    在 Muse 分頁登入**另一個** Muse 帳號、在 Gemini 分頁登入**另一個** Google 帳號；
    只有其中一種有另一個帳號的話，另一個分頁不用登入。登入好把視窗整個關掉，再說「好了」。
@@ -161,7 +176,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/kit.ps1 <指令> [參�
 - 帳號管理：`kit accounts`（列出）、`kit accounts add`（等於 `kit login new`）、`name`、`disable`、`enable`、`remove`（先問使用者）
 - muse-cli 的其他功能：`kit muse <指令>`，例如 `kit muse history --limit 3`
 - 做影片：`kit video "<描述>"`（`--via gemini` 指定 Gemini）
-- 這台電腦能不能用（裝不起來、公司電腦）：`kit doctor`
+- 這台電腦能不能用（裝不起來、公司電腦）：`kit doctor`（`--json` 給程式讀）
+- 打開「AI 畫圖」視窗：`kit app`；重新建立桌面圖示：`kit shortcut`
 - 有沒有新版：`kit update`（平常每天自動看一次，不用叫）；現在的版本：`kit version`
 
 ## 不要做的事

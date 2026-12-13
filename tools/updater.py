@@ -126,8 +126,8 @@ def pop_notices() -> list[str]:
 # ---------- 小工具 ----------
 
 def find_uv() -> str | None:
-    """kit.ps1 會把它找到的 uv 放在 AI_KIT_UV"""
-    for c in (os.environ.get("AI_KIT_UV"), shutil.which("uv"), Path.home() / ".local" / "bin" / "uv.exe",
+    """kit.ps1 會把它找到的 uv 放在 AI_KIT_UV；用 uv run（例如桌面圖示開的視窗程式）跑的話，uv 自己會放在 UV"""
+    for c in (os.environ.get("AI_KIT_UV"), os.environ.get("UV"), shutil.which("uv"), Path.home() / ".local" / "bin" / "uv.exe",
               Path(os.environ.get("LOCALAPPDATA", "")) / "Microsoft" / "WinGet" / "Links" / "uv.exe"):
         if c and Path(c).is_file():
             return str(c)

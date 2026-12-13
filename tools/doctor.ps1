@@ -116,14 +116,17 @@ function Test-Sites([string[]]$Urls) {
   return $result
 }
 
-# 主程式。-Quiet：只印有問題的（setup 用）。跑完 $script:DoctorProblems 是「會讓懶人包不能用」的問題有幾個
+# 主程式。-Quiet：只印有問題的（setup 用）。跑完 $script:DoctorProblems 是「會讓懶人包不能用」的問題有幾個，
+# $script:DoctorItems 是每個問題的 problem（怎麼了）和 fix（要做什麼），給 kit doctor --json（視窗程式）用
 # （不用 return：PowerShell 會把 Write-Output 的字也混進回傳值）
 function Invoke-Doctor([switch]$Quiet) {
   $script:DoctorProblems = 0
+  $script:DoctorItems = @()
   function Say-Ok([string]$Msg) { if (-not $Quiet) { Write-Output "  ✓ $Msg" } }
   function Say-Note([string]$Msg) { Write-Output "  ・$Msg" }
   function Say-Bad([string]$Msg, [string]$Fix) {
     $script:DoctorProblems++
+    $script:DoctorItems += [pscustomobject]@{ problem = $Msg; fix = $Fix }
     Write-Output "  ✗ $Msg"
     Write-Output "    → $Fix"
   }

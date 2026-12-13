@@ -234,6 +234,24 @@ def forget(account: int) -> None:
     update_state(change)
 
 
+def remove_account(account: int) -> str | None:
+    """移除帳號（kit accounts remove、視窗程式共用）：專用 Chrome 身分丟到資源回收筒，再清掉它的狀態。
+    成功回 None；"open"＝那個帳號的專用 Chrome 視窗還開著；"failed"＝沒有移除成功（多半是檔案被鎖住，重新開機就好）"""
+    folder = profile(account)
+    lock = folder.with_name(folder.name + ".lock")  # chrome_login.py 排隊用的鎖：背景正在讀這個帳號就等它讀完
+    with file_lock(lock, wait=120):
+        if in_use(account):
+            return "open"
+        if not to_recycle_bin(folder):
+            return "failed"
+        forget(account)
+    try:  # 鎖檔留著也沒關係，刪得掉就刪
+        lock.unlink(missing_ok=True)
+    except OSError:
+        pass
+    return None
+
+
 def to_recycle_bin(path: Path) -> bool:
     """把資料夾丟到資源回收筒（不是直接刪掉，後悔還拿得回來）。成功回 True"""
     import ctypes

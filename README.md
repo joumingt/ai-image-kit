@@ -112,6 +112,17 @@ AI 會照 `AGENTS.md` 一步一步做，每一步都會跟你說結果：
 
 跟 AI 說「**還剩多少**」。它會一個帳號一個帳號查（一個帳號大約 15 秒），告訴你 Muse、Gemini 各還剩幾 %、什麼時候恢復。
 
+### 不想打字？點桌面的「AI 畫圖」圖示
+
+設定好之後，桌面上會有一個「**AI 畫圖**」圖示。點它會打開一個視窗：
+
+- 每個帳號一張卡片，**條越滿代表剩越多**，旁邊寫「還很多／剩不多／用完了」和什麼時候恢復。打開時先顯示上次的數字，再在背景一個一個更新。
+- 按「**＋ 新增帳號**」：會跳出新的 Chrome 視窗，照畫面上的三個步驟登入，**登入好把那個 Chrome 視窗關掉**，視窗會自己檢查、告訴你成功了沒。
+- 按卡片右上角的「⋯」：取名字、重新登入、暫時不用、移除（會再問你一次）。
+
+圖示不見了，跟 AI 說「**幫我建桌面圖示**」；想從 AI 打開視窗，跟它說「**打開畫面**」。
+視窗開著的時候，AI 照樣可以畫圖。（畫圖、影片之後也會加進這個視窗。）
+
 ### 會自己更新嗎？怎麼看版本？
 
 會。懶人包自己、和畫圖用的兩個工具（muse-cli、gemini-webapi；Muse 和 Gemini 的網站常改版，它們也常出新版），每天會自己在背景看一次：
@@ -178,6 +189,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/kit.ps1 video "一隻�
 | AI 叫你貼 cookie、或要你打開「遠端偵錯」 | **不要照做**。跟它說「照 AGENTS.md 的做法，用 tools 裡的程式」 |
 | AI 問可不可以執行指令、可不可以存取資料夾 | 按「允許」。它跑的都是 `tools/kit.ps1`，在做什麼看第 7 節 |
 | 「找不到 Chrome」 | 先安裝 Google Chrome |
+| 桌面上沒有「AI 畫圖」圖示、點了沒反應 | 跟 AI 說「幫我建桌面圖示」；懶人包搬到別的資料夾之後也要重建一次 |
 | 「找不到 uv」「找不到 muse-cli」 | 跟 AI 說「幫我設定」 |
 | 裝不起來、公司的電腦、看不懂的錯誤 | 跟 AI 說「**幫我檢查這台電腦**」。它會檢查 Chrome、網路、公司有沒有鎖住，告訴你要做什麼、或要請 IT 開放什麼（不需要管理員權限） |
 | Muse 回了一段話，但沒有圖 | 描述寫清楚「畫一張圖」；或額度用完了，改用 Gemini |
@@ -194,9 +206,10 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/kit.ps1 video "一隻�
 
 | 檔案 | 做什麼 |
 |---|---|
-| `tools/kit.ps1` | AI 執行的總入口。`setup`：沒有 uv 就用 winget（或 uv 官網的安裝程式）裝 uv，再用 uv 裝 muse-cli；其他指令（`login`、`check`、`draw`、`gemini`、`video`、`update`…）都交給 `tools/kit.py`（有自動更新試用過的版本時，用 `--with-requirements` 帶上） |
+| `tools/kit.ps1` | AI 執行的總入口。`setup`：沒有 uv 就用 winget（或 uv 官網的安裝程式）裝 uv，再用 uv 裝 muse-cli，最後在桌面建「AI 畫圖」捷徑（`shortcut` 可以重建）；`app`：打開視窗；其他指令（`login`、`check`、`draw`、`gemini`、`video`、`update`…）都交給 `tools/kit.py`（有自動更新試用過的版本時，用 `--with-requirements` 帶上） |
 | `tools/doctor.ps1` | `doctor`：檢查這台電腦能不能用（PowerShell 執行原則、有沒有 Chrome、公司有沒有禁止 Chrome 遠端偵錯、程式會不會被擋、需要的網站連不連得上），只讀不改。`setup` 一開始也會跑 |
 | `tools/kit.py` | Python 這邊的入口。`login`：用一個獨立的資料夾（`%USERPROFILE%\.ai-chrome`）開 Chrome，打開每個服務的登入頁（`login new` 新增一個帳號，第二個帳號的資料夾是 `.ai-chrome-2`）；`check`：確認每個帳號都讀得到登入狀態；`draw`：畫圖；`status`：剩多少；`accounts`：帳號取名、停用、移除 |
+| `tools/app.py`、`tools/ui/` | 「AI 畫圖」視窗。一個只給這台電腦用的小網頁服務（只綁 127.0.0.1，別台電腦連不到、不用管理員權限），用 Chrome 的 App 模式打開，用它自己的 Chrome 身分（`%USERPROFILE%\.ai-image-kit\app-chrome`）。讀剩多少、檢查登入都是呼叫 `kit.py status`，跟 AI 下的指令同一套。別的網頁叫不動它（要有打開視窗時給的通行碼）。視窗關掉它就結束 |
 | `tools/chrome_login.py` | **重點在這支**。在背景開那個專用的 Chrome 身分，從 Chrome 裡讀出網站的登入狀態（cookie），讀完就關掉。cookie 只放在記憶體裡 |
 | `tools/accounts.py` | 有哪些帳號、各還剩多少、哪個帳號用完了到什麼時候恢復（記在 `.ai-chrome-state.json`，只有帳號編號、名字、數字和時間，沒有登入資料）；移除帳號時把專用 Chrome 身分丟到資源回收筒 |
 | `tools/runner.py` | 畫圖時挑帳號：先用剩最多的；額度用完、或沒給圖，就換下一個 |

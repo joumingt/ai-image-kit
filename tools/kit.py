@@ -10,7 +10,7 @@
   uv run tools/kit.py check                      每個帳號、每個服務有沒有登入
   uv run tools/kit.py login [N|new]              打開第 N 個帳號（new＝新增一個）的專用 Chrome 視窗讓使用者登入
   uv run tools/kit.py accounts [add|name|disable|enable|remove] …   帳號管理（kit accounts help 看說明）
-  uv run tools/kit.py status [--json] [--cached] 每個帳號還剩多少額度（--cached：只看上次記下的，不重新查）
+  uv run tools/kit.py status [--json] [--cached] [--account N]   每個帳號還剩多少額度（--cached：只看上次記下的，不重新查；--account：只看第 N 個）
   uv run tools/kit.py muse [--account N] <…>     muse-cli 的其他指令
   uv run tools/kit.py update                     現在就看懶人包、Muse 工具、Gemini 工具有沒有新版（平常每天自動在背景看一次）
   uv run tools/kit.py version                    懶人包和畫圖工具現在的版本
@@ -26,8 +26,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import runner  # noqa: E402
 import status  # noqa: E402
 import updater  # noqa: E402
-from accounts import (MAX_ACCOUNTS, accounts, disabled, display, forget, in_use, last_login, load_state,  # noqa: E402
-                      login_hint, next_free, profile, set_disabled, set_name, to_recycle_bin)
+from accounts import (MAX_ACCOUNTS, accounts, disabled, display, last_login, load_state, login_hint,  # noqa: E402
+                      next_free, profile, remove_account, set_disabled, set_name)
 from chrome_login import LoginError, open_window  # noqa: E402
 from services import SERVICES, get  # noqa: E402
 
@@ -159,18 +159,15 @@ def cmd_accounts(args: list[str]) -> int:
                   "img 裡畫好的圖不受影響。")
             print(f"跟使用者確認過之後，執行：kit accounts remove {n} --yes")
             return 0
-        if in_use(n):
-            sys.exit(f"{_d(n)}的專用 Chrome 視窗還開著：請先關掉那個視窗，再試一次")
-        if not to_recycle_bin(folder):
+        title = _d(n)
+        problem = remove_account(n)
+        if problem == "open":
+            sys.exit(f"{title}的專用 Chrome 視窗還開著：請先關掉那個視窗，再試一次")
+        if problem:
             # Chrome 被強制關掉時，Windows 偶爾會把裡面的檔案鎖到重新開機為止
             sys.exit(f"沒有移除成功（{folder}）：請確認那個 Chrome 視窗已經關掉，再試一次；"
                      "還是不行的話，重新開機後再試一次")
-        forget(n)
-        try:  # 排隊用的鎖檔（chrome_login.py），留著也沒關係
-            folder.with_name(folder.name + ".lock").unlink(missing_ok=True)
-        except OSError:
-            pass
-        print(f"好了：{_d(n)}已經移除（專用 Chrome 身分在資源回收筒，後悔的話可以從那裡還原）")
+        print(f"好了：{title}已經移除（專用 Chrome 身分在資源回收筒，後悔的話可以從那裡還原）")
         return 0
     print(ACCOUNTS_HELP)
     return 1
@@ -178,7 +175,12 @@ def cmd_accounts(args: list[str]) -> int:
 
 def cmd_status(args: list[str]) -> int:
     as_json, cached = "--json" in args, "--cached" in args
-    keys = [a for a in args if not a.startswith("--")]
+    only, keys, rest = None, [], iter(args)
+    for a in rest:
+        if a == "--account":  # 只看這個帳號（視窗程式一個帳號一個帳號更新用）
+            only = [_account_arg([next(rest, "")])]
+        elif not a.startswith("--"):
+            keys.append(a)
     services = [get(k) for k in keys] if keys else SERVICES
     if not accounts():
         if as_json:
@@ -187,8 +189,9 @@ def cmd_status(args: list[str]) -> int:
             print(f"還沒有任何帳號：{login_hint()}")
         return 1
     if not as_json and not cached:
-        print(f"正在看每個帳號還剩多少（{len(accounts())} 個帳號，每個大約要 15 秒）…\n")
-    rows = status.collect(fresh=not cached, services=services)
+        count = len(only or accounts())
+        print(f"正在看每個帳號還剩多少（{count} 個帳號，每個大約要 15 秒）…\n")
+    rows = status.collect(fresh=not cached, services=services, only=only)
     if as_json:
         print(json.dumps({"accounts": rows}, ensure_ascii=False, indent=2))
     else:
