@@ -94,6 +94,13 @@ AI 會照 `AGENTS.md` 一步一步做，每一步都會跟你說結果：
 
 > 登入只要做一次。過幾週如果出現「登入過期」，跟 AI 說「幫我重新登入」就好。
 
+### 有好幾個 Muse 或 Google 帳號？
+
+跟 AI 說「**我還有第二個帳號，幫我登入**」。它會再打開一個「第二個帳號專用」的 Chrome 視窗：在 Muse 分頁登入另一個 Muse 帳號、在 Gemini 分頁登入另一個 Google 帳號
+（只有一種有第二個帳號的話，另一個分頁不用登入），登入好把視窗關掉、跟它說「好了」。第三個帳號也一樣。
+
+之後畫圖時，**一個帳號的額度用完、或沒給圖，會自己換下一個帳號**，不用你做什麼；今天用完的帳號隔天自動恢復。
+
 ## 5. 開始畫圖
 
 在 `ai-image-kit` 這個專案裡，用中文跟 AI 說，例如：
@@ -157,8 +164,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/kit.ps1 gemini "一隻
 
 | 檔案 | 做什麼 |
 |---|---|
-| `tools/kit.ps1` | AI 執行的總入口。`setup`：沒有 uv 就用 winget（或 uv 官網的安裝程式）裝 uv，再用 uv 裝 muse-cli；`login`：用一個獨立的資料夾（`%USERPROFILE%\.ai-chrome`）開 Chrome，打開 Muse 和 Gemini 的登入頁；`check`：確認兩邊都讀得到登入狀態；`draw`、`gemini`：畫圖 |
-| `tools/chrome_login.py` | **重點在這支**。在背景開那個專用的 Chrome 身分，從 Chrome 裡讀出網站的登入狀態（cookie），讀完就關掉。cookie 只放在記憶體裡 |
+| `tools/kit.ps1` | AI 執行的總入口。`setup`：沒有 uv 就用 winget（或 uv 官網的安裝程式）裝 uv，再用 uv 裝 muse-cli；`login`：用一個獨立的資料夾（`%USERPROFILE%\.ai-chrome`）開 Chrome，打開 Muse 和 Gemini 的登入頁（`login 2` 是第二個帳號，資料夾 `.ai-chrome-2`）；`check`：確認兩邊都讀得到登入狀態；`draw`、`gemini`：畫圖 |
+| `tools/chrome_login.py` | **重點在這支**。在背景開那個專用的 Chrome 身分，從 Chrome 裡讀出網站的登入狀態（cookie），讀完就關掉。cookie 只放在記憶體裡。有好幾個帳號時，它也記「哪個帳號今天額度用完了」（`.ai-chrome-state.json`，只有帳號編號和日期） |
 | `tools/muse.py` | 把登入狀態交給 muse-cli，叫 Muse 畫圖，把圖下載到 `img`。muse-cli 一定要從檔案讀 cookie，所以每次開一個暫存資料夾給它，**跑完整個刪掉** |
 | `tools/gemini.py` | 把登入狀態交給 gemini-webapi，叫 Gemini 畫圖，存到 `img` |
 | `AGENTS.md`、`CLAUDE.md` | 給 AI 看的使用說明：要畫圖時跑哪個程式、不准叫你貼 cookie、出錯時怎麼跟你說 |
@@ -180,7 +187,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/kit.ps1 gemini "一隻
 
 - **muse-cli**（MIT 授權）和 **gemini-webapi**（AGPL-3.0 授權）都是社群做的開源工具，**不是 Muse、Google 官方的**。它們是模仿網頁的方式連線，平台可能認為違反使用條款，**帳號有被限制的風險，請自己評估**。
 - 這個懶人包**不包含**它們的程式碼：安裝時從官方來源（PyPI）下載。uv 從 winget（微軟的套件來源）或 uv 官網安裝。
-- **不要把專用 Chrome 身分的資料夾（`%USERPROFILE%\.ai-chrome`）給別人**：裡面有你的登入狀態。
+- **不要把專用 Chrome 身分的資料夾（`%USERPROFILE%\.ai-chrome`，還有第二個帳號的 `.ai-chrome-2`…）給別人**：裡面有你的登入狀態。
 - 畫出來的圖要商業使用前，先看 Muse、Google 的使用條款。
 - 不要拿來畫真實人物、冒充別人，或侵犯別人的商標和著作權。
 

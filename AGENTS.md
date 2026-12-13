@@ -58,9 +58,19 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/kit.ps1 <指令> [參�
   - 「還沒登入（或登入過期了）」→ 執行 `kit login`，請他在跳出來的**新 Chrome 視窗**裡登入（不是他平常的 Chrome），登入好把視窗關掉，再 `kit check`。
   - 「找不到 uv」「找不到 muse-cli」→ 執行 `kit setup`。
 
+## 使用者有好幾個 Muse 或 Google 帳號時
+
+一個帳號一個專用的 Chrome 身分：第 1 個就是 `kit login` 開的那個，第 2 個用 `kit login 2`、第 3 個 `kit login 3`（最多 9 個）。
+
+1. 執行 `kit login 2`，跟使用者說：這是**第二個帳號專用**的新 Chrome 視窗，在 Muse 分頁登入**另一個** Muse 帳號、在 Gemini 分頁登入**另一個** Google 帳號；
+   只有其中一種有第二個帳號的話，另一個分頁不用登入。登入好把視窗整個關掉，再說「好了」。
+2. `kit check` 會一個帳號一行列出「Muse 帳號 2：登入成功」這類結果。
+3. 之後 `kit draw`、`kit gemini` 會**自己照順序換帳號**：額度用完、或沒給圖，就換下一個；今天用完的帳號排到最後，隔天自動恢復。不用另外做什麼。
+4. `kit muse` 的其他指令預設用第 1 個帳號，要看別的帳號加 `--account 2`（例如 `kit muse --account 2 history --limit 3`）。
+
 ## 其他指令
 
-- 確認登入：`kit check`
+- 確認登入：`kit check`（每個帳號一行）
 - muse-cli 的其他功能：`kit muse <指令>`，例如 `kit muse history --limit 3`
 
 ## 不要做的事
