@@ -58,6 +58,27 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/kit.ps1 <指令> [參�
   - 「還沒登入（或登入過期了）」→ 執行 `kit login`，請他在跳出來的**新 Chrome 視窗**裡登入（不是他平常的 Chrome），登入好把視窗關掉，再 `kit check`。
   - 「找不到 uv」「找不到 muse-cli」→ 執行 `kit setup`。
 
+## 裝不起來、公司的電腦、出現看不懂的錯誤時
+
+先執行 `kit doctor`（不用管理員權限，大約 10 到 20 秒），把每個 ✗ 下面「→」的說明用白話轉述給使用者。`kit setup` 一開始和失敗時也會自己檢查。
+使用者說「幫我檢查這台電腦」「為什麼裝不起來」也是跑 `kit doctor`。
+
+常見的五種，每種跟使用者說一句：
+
+1. **執行 kit 就出現「已停用指令碼執行」「未經數位簽署」「running scripts is disabled」「is not digitally signed」**（PowerShell 執行原則）。
+   這時 kit 和 doctor 都跑不起來，改執行 `powershell -NoProfile -Command "Get-ExecutionPolicy -List"` 看一下：
+   - `MachinePolicy` 或 `UserPolicy` 是 `Restricted` 或 `AllSigned`：「這台電腦被公司鎖住了，不能執行 PowerShell 指令碼，需要請 IT 開放」。
+   - 是 `RemoteSigned`、而錯誤說「未經數位簽署」：是 Windows 把下載來的檔案標記成「來自網路」。在懶人包資料夾執行
+     `powershell -NoProfile -Command "Get-ChildItem -Recurse | Unblock-File"`（等於在檔案內容按「解除封鎖」），再試一次。
+   - ❌ 不要用其他方法繞過公司的設定。
+2. **「被群組原則封鎖」「blocked by group policy」「應用程式控制」「智慧型應用程式控制」**：公司（或 Windows 的安全功能）不讓執行裝在使用者資料夾的程式。
+   「這台電腦被鎖住了，需要請 IT 開放執行 `%USERPROFILE%\.local\bin` 和 `%APPDATA%\uv` 底下的程式」（doctor 會列出被擋的是哪個）。
+   ❌ 不要叫使用者關掉 Windows 的安全功能（「智慧型應用程式控制」關掉就不能再打開）。
+3. **「被公司設定禁止『遠端偵錯』」**：公司的 Chrome 設定擋住了，懶人包讀不到登入狀態、整個不能用。「需要請 IT 開放 Chrome 的 RemoteDebuggingAllowed 設定」。❌ 不要改登錄檔。
+4. **「連不上 某某網站」**：doctor 會說是哪個網站、做什麼用的。先確認有網路；公司電腦就請 IT 開放那個網站（doctor 有說是不是透過 proxy 上網）。
+5. **「沒有 Google Chrome」**：請使用者到 https://www.google.com/chrome/ 下載安裝。沒有管理員權限的帳號，安裝程式會裝在他自己的資料夾；
+   跳出要管理員密碼的視窗又沒有密碼，就請 IT 幫忙裝。裝好再 `kit doctor`。
+
 ## 使用者有好幾個 Muse 或 Google 帳號時
 
 一個帳號一個專用的 Chrome 身分：第 1 個就是 `kit login` 開的那個，之後的帳號編號 2、3…（最多 9 個）。
@@ -121,6 +142,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/kit.ps1 <指令> [參�
 - 剩餘額度：`kit status`（每個帳號、每個服務一段；`--cached` 只看上次記下的，`--json` 給程式讀）
 - 帳號管理：`kit accounts`（列出）、`kit accounts add`（等於 `kit login new`）、`name`、`disable`、`enable`、`remove`（先問使用者）
 - muse-cli 的其他功能：`kit muse <指令>`，例如 `kit muse history --limit 3`
+- 這台電腦能不能用（裝不起來、公司電腦）：`kit doctor`
 - 有沒有新版：`kit update`（平常每天自動看一次，不用叫）；現在的版本：`kit version`
 
 ## 不要做的事

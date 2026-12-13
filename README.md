@@ -171,6 +171,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/kit.ps1 gemini "一隻
 | AI 問可不可以執行指令、可不可以存取資料夾 | 按「允許」。它跑的都是 `tools/kit.ps1`，在做什麼看第 7 節 |
 | 「找不到 Chrome」 | 先安裝 Google Chrome |
 | 「找不到 uv」「找不到 muse-cli」 | 跟 AI 說「幫我設定」 |
+| 裝不起來、公司的電腦、看不懂的錯誤 | 跟 AI 說「**幫我檢查這台電腦**」。它會檢查 Chrome、網路、公司有沒有鎖住，告訴你要做什麼、或要請 IT 開放什麼（不需要管理員權限） |
 | Muse 回了一段話，但沒有圖 | 描述寫清楚「畫一張圖」；或額度用完了，改用 Gemini |
 | Gemini 說沒辦法畫 | 今天的免費額度可能用完了，或描述被拒絕（真人、品牌）。改描述或改用 Muse |
 | 第一次跑很久 | 第一次要下載套件，等一下就好，之後就快了 |
@@ -186,6 +187,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/kit.ps1 gemini "一隻
 | 檔案 | 做什麼 |
 |---|---|
 | `tools/kit.ps1` | AI 執行的總入口。`setup`：沒有 uv 就用 winget（或 uv 官網的安裝程式）裝 uv，再用 uv 裝 muse-cli；其他指令（`login`、`check`、`draw`、`gemini`、`update`…）都交給 `tools/kit.py`（有自動更新試用過的版本時，用 `--with-requirements` 帶上） |
+| `tools/doctor.ps1` | `doctor`：檢查這台電腦能不能用（PowerShell 執行原則、有沒有 Chrome、公司有沒有禁止 Chrome 遠端偵錯、程式會不會被擋、需要的網站連不連得上），只讀不改。`setup` 一開始也會跑 |
 | `tools/kit.py` | Python 這邊的入口。`login`：用一個獨立的資料夾（`%USERPROFILE%\.ai-chrome`）開 Chrome，打開每個服務的登入頁（`login new` 新增一個帳號，第二個帳號的資料夾是 `.ai-chrome-2`）；`check`：確認每個帳號都讀得到登入狀態；`draw`：畫圖；`status`：剩多少；`accounts`：帳號取名、停用、移除 |
 | `tools/chrome_login.py` | **重點在這支**。在背景開那個專用的 Chrome 身分，從 Chrome 裡讀出網站的登入狀態（cookie），讀完就關掉。cookie 只放在記憶體裡 |
 | `tools/accounts.py` | 有哪些帳號、各還剩多少、哪個帳號用完了到什麼時候恢復（記在 `.ai-chrome-state.json`，只有帳號編號、名字、數字和時間，沒有登入資料）；移除帳號時把專用 Chrome 身分丟到資源回收筒 |

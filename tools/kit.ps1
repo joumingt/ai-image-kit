@@ -13,6 +13,7 @@
 #   muse [--account N] <其他指令>  muse-cli 的其他功能（例如 muse history --limit 3）
 #   update           現在就看懶人包、muse-cli、gemini-webapi 有沒有新版（平常每天自動在背景看一次；先試用，能用才換）
 #   version          懶人包和畫圖工具現在的版本
+#   doctor           檢查這台電腦能不能用懶人包（公司電腦被鎖住、沒有 Chrome、網路被擋…）
 #
 # 多個帳號：一個帳號一個專用的 Chrome 身分（第 1 個 %USERPROFILE%\.ai-chrome、第 2 個 .ai-chrome-2…），
 # 每個身分裡登入一組 Muse 和 Google 帳號；只有 Muse 或只有 Google 有第二個帳號也可以，另一個分頁不登入就好。
@@ -40,6 +41,8 @@ function Find-Uv {
   return $null
 }
 
+. (Join-Path $PSScriptRoot "doctor.ps1")  # Invoke-Doctor、Find-Chrome
+
 # 自動更新試用過、確定能用的套件版本（tools/updater.py 寫的；沒有這個檔就用腳本預設的版本）
 function Get-RunArgs {
   $data = if ($env:AI_KIT_HOME) { $env:AI_KIT_HOME } else { Join-Path $env:USERPROFILE ".ai-image-kit" }
@@ -58,9 +61,25 @@ function Invoke-Kit([string[]]$KitArgs) {
   exit $LASTEXITCODE
 }
 
+# setup 失敗時：印出錯誤的最後幾行，再檢查一次這台電腦，說明可能的原因
+function Show-SetupFailure([string]$Detail = "") {
+  if ($Detail) {
+    $tail = ($Detail -split "`r?`n" | Where-Object { $_.Trim() } | Select-Object -Last 3) -join "`n      "
+    Write-Output "      $tail"
+  }
+  Write-Output "檢查這台電腦，看是什麼原因..."
+  Invoke-Doctor
+  if ($script:DoctorProblems -eq 0) { Write-Output "沒有找到明顯的原因：請確認網路，再執行一次 setup。" }
+  exit 1
+}
+
 switch ($Cmd) {
   "setup" {
     if (-not (Test-Path "tools\kit.py")) { Write-Output "[錯誤] 這裡不是懶人包資料夾（找不到 tools\kit.py）。"; exit 1 }
+    Write-Output "[0/3] 先檢查這台電腦（大約 10 秒）..."
+    Invoke-Doctor -Quiet
+    if ($script:DoctorProblems -eq 0) { Write-Output "      沒問題" }
+    $blocked = $script:DoctorProblems
     if (Find-Uv) {
       Write-Output "[1/3] 已經有 uv，跳過"
     } else {
@@ -73,18 +92,28 @@ switch ($Cmd) {
         Write-Output "      winget 不能用，改用 uv 官方的安裝程式（astral.sh）..."
         powershell -NoProfile -ExecutionPolicy ByPass -Command "irm https://astral.sh/uv/install.ps1 | iex" | Out-Null
       }
-      if (-not (Find-Uv)) { Write-Output "[錯誤] uv 沒有裝好。請確認網路，再試一次。"; exit 1 }
+      if (-not (Find-Uv)) { Write-Output "[錯誤] uv 沒有裝好。"; Show-SetupFailure }
     }
     $uv = Find-Uv
     Write-Output "[2/3] 安裝 muse-cli（開源，非 Muse 官方）..."
-    & $uv tool install --upgrade muse-cli 2>&1 | Out-Null
-    if ($LASTEXITCODE -ne 0) { Write-Output "[錯誤] muse-cli 沒有裝好。請確認網路，再試一次。"; exit 1 }
+    $r = Invoke-Probe $uv @("tool", "install", "--upgrade", "muse-cli")
+    if (-not $r.Ok) { Write-Output "[錯誤] muse-cli 沒有裝好。"; Show-SetupFailure $r.Text }
     & $uv tool update-shell 2>&1 | Out-Null
     Write-Output "[3/3] 先下載畫圖要用的套件（第一次比較久）..."
     $runArgs = Get-RunArgs
-    & $uv @runArgs tools\kit.py --help 2>&1 | Out-Null
+    $r = Invoke-Probe $uv (@($runArgs) + @("tools\kit.py", "--help"))
+    if (-not $r.Ok) { Write-Output "[錯誤] 畫圖要用的套件沒有裝好。"; Show-SetupFailure $r.Text }
+    if ($blocked) {
+      Write-Output "安裝完成，但上面有 $blocked 個問題要先解決，懶人包才能用（看 ✗ 的說明）。"
+      exit 1
+    }
     Write-Output "安裝完成。下一步：login（打開專用的 Chrome 視窗登入）"
     exit 0
+  }
+  "doctor" {
+    Write-Output "檢查這台電腦能不能用懶人包（大約 10 到 20 秒）..."
+    Invoke-Doctor
+    exit ([int]($script:DoctorProblems -gt 0))
   }
   "login" { Invoke-Kit (@("login") + $Rest) }
   "check" { Invoke-Kit @("check") }
@@ -104,7 +133,7 @@ switch ($Cmd) {
   "update" { Invoke-Kit (@("update") + $Rest) }
   "version" { Invoke-Kit @("version") }
   default {
-    Write-Output "用法：powershell -NoProfile -ExecutionPolicy Bypass -File tools/kit.ps1 <setup|login [N|new]|check|status|accounts|draw|gemini|open|muse|update|version> [參數]"
+    Write-Output "用法：powershell -NoProfile -ExecutionPolicy Bypass -File tools/kit.ps1 <setup|login [N|new]|check|status|accounts|draw|gemini|open|muse|update|version|doctor> [參數]"
     exit 0
   }
 }

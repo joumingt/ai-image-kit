@@ -38,10 +38,36 @@ def find_chrome() -> str:
     raise LoginError("找不到 Chrome：請先安裝 Google Chrome")
 
 
+def chrome_policy_block() -> str | None:
+    """公司給 Chrome 的設定（群組原則）禁止遠端偵錯時，回傳給使用者看的說明（跟 doctor.ps1 的 Get-ChromePolicyBlock 一樣）"""
+    try:
+        import winreg
+    except ImportError:
+        return None
+    for hive in (winreg.HKEY_LOCAL_MACHINE, winreg.HKEY_CURRENT_USER):
+        try:
+            with winreg.OpenKey(hive, r"SOFTWARE\Policies\Google\Chrome") as key:
+                values = {}
+                for name in ("RemoteDebuggingAllowed", "DeveloperToolsAvailability"):
+                    try:
+                        values[name] = winreg.QueryValueEx(key, name)[0]
+                    except OSError:
+                        pass
+        except OSError:
+            continue
+        if values.get("RemoteDebuggingAllowed") == 0 or values.get("DeveloperToolsAvailability") == 2:
+            return ("這台電腦的 Chrome 被公司設定禁止「遠端偵錯」，懶人包讀不到登入狀態："
+                    "需要請 IT 開放 Chrome 的 RemoteDebuggingAllowed 設定（詳細：kit doctor）")
+    return None
+
+
 @contextlib.contextmanager
 def _debug_chrome(account: int, url: str):
     """在背景開第 account 個帳號的專用 Chrome（看不到視窗），回傳 DevTools 的 port；離開時關掉"""
     chrome = find_chrome()
+    blocked = chrome_policy_block()
+    if blocked:
+        raise LoginError(blocked)
     folder = profile(account)
     if not folder.is_dir():
         if account == 1:
@@ -68,7 +94,7 @@ def _run_debug_chrome(chrome: str, folder: Path, account: int, url: str):
                 which = "" if account == 1 else f"第 {account} 個帳號的"
                 raise LoginError(f"{which}專用的 Chrome 視窗還開著：請先關掉那個視窗（登入好就要關掉），再試一次")
             if time.time() > deadline:
-                raise LoginError("Chrome 開不起來：請關掉所有專用身分的視窗再試一次")
+                raise LoginError("Chrome 開不起來：請關掉所有專用身分的視窗再試一次；還是不行的話，執行 kit doctor 看原因")
             time.sleep(0.2)
         port = port_file.read_text().splitlines()[0].strip()
         yield port
