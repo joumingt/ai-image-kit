@@ -9,6 +9,7 @@
 #   status [--json]  每個帳號還剩多少額度、什麼時候恢復（--json 給程式讀；--cached 只看上次記下的）
 #   draw "描述"      叫 Muse 畫一張圖（有好幾個帳號時，額度用完或沒給圖自動換下一個）
 #   gemini "描述"    叫 Gemini 畫一張圖（同上）
+#   video "描述"     做一段影片（存在 img，一支大約要 1 到 3 分鐘）；video --via muse "描述" 指定服務
 #   open [檔案]      打開一張圖（沒給檔名就打開 img 裡最新的那張）
 #   muse [--account N] <其他指令>  muse-cli 的其他功能（例如 muse history --limit 3）
 #   update           現在就看懶人包、muse-cli、gemini-webapi 有沒有新版（平常每天自動在背景看一次；先試用，能用才換）
@@ -129,11 +130,12 @@ switch ($Cmd) {
   }
   "draw" { Invoke-Kit (@("draw") + $Rest) }
   "gemini" { Invoke-Kit (@("draw", "--via", "gemini") + $Rest) }
+  "video" { Invoke-Kit (@("video") + $Rest) }
   "muse" { Invoke-Kit (@("muse") + $Rest) }
   "update" { Invoke-Kit (@("update") + $Rest) }
   "version" { Invoke-Kit @("version") }
   default {
-    Write-Output "用法：powershell -NoProfile -ExecutionPolicy Bypass -File tools/kit.ps1 <setup|login [N|new]|check|status|accounts|draw|gemini|open|muse|update|version|doctor> [參數]"
+    Write-Output "用法：powershell -NoProfile -ExecutionPolicy Bypass -File tools/kit.ps1 <setup|login [N|new]|check|status|accounts|draw|gemini|video|open|muse|update|version|doctor> [參數]"
     exit 0
   }
 }

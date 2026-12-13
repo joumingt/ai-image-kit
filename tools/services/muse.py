@@ -23,6 +23,7 @@ from .base import Check, NotReady, Result, Service
 # action 的代號每次 Muse 改版都會變，所以不寫死：打開那一頁，認出內容裡有 percentUsed 的那筆回應。
 # 等不到那筆回應時，改讀頁面上的字（「已使用 49%」「每週上限會於 12月17日重設」）。
 USAGE_URL = "https://muse.ai/subscriptions"
+VIDEO_EXT = (".mp4", ".mov", ".webm", ".m4v")
 
 
 def _plan_name(tier: str | None, text: str) -> str:
@@ -143,6 +144,7 @@ class Muse(Service):
     name = "Muse"
     login_url = "https://muse.ai/"
     draw_wait = "大約要等一分鐘"
+    video_wait = "大約要等 1 到 2 分鐘"
     login_step_first = "在 Muse 分頁登入 muse.ai"
     login_step_more = "在 Muse 分頁登入「另一個」Muse 帳號（沒有第 {n} 個 Muse 帳號就跳過）"
 
@@ -164,20 +166,38 @@ class Muse(Service):
             return Check("ok")
         return Check("fail", out.strip().splitlines()[-1] if out.strip() else "讀不到狀態")
 
-    def draw(self, account: int, prompt: str, out_dir: Path, say) -> Result:
-        say(f"{self.label(account)} 畫圖中，{self.draw_wait}…")
+    def _ask(self, account: int, text: str, out_dir: Path, wait: int, say) -> tuple[list[Path], str]:
+        """傳一句話給 Muse、等它回覆，把它做出來的檔案存進 out_dir。回傳 (新檔案, muse-cli 的輸出)"""
         before = set(out_dir.iterdir())
-        send = ["send", f"請生成一張圖片：{prompt}", "--wait", "300", "--download", str(out_dir)]
+        send = ["send", text, "--wait", str(wait), "--download", str(out_dir)]
         code, out = run_muse(send, account, capture=True)
         if not (set(out_dir.iterdir()) - before) and asleep(out):
             self.wake(account, say)
             code, out = run_muse(send, account, capture=True)
-        new = sorted(set(out_dir.iterdir()) - before)
+        return sorted(set(out_dir.iterdir()) - before), out
+
+    def draw(self, account: int, prompt: str, out_dir: Path, say) -> Result:
+        say(f"{self.label(account)} 畫圖中，{self.draw_wait}…")
+        new, out = self._ask(account, f"請生成一張圖片：{prompt}", out_dir, 300, say)
         if new:
             return Result("ok", new)
         if looks_like_limit(out):
             return Result("limit", message=f"{self.label(account)}：看起來額度用完了，換下一個帳號")
         return Result("fail", message=f"{self.label(account)}：沒有收到圖，換下一個帳號試試")
+
+    def video(self, account: int, prompt: str, out_dir: Path, say) -> Result:
+        """Muse 的影片：2026-12 實測，免費方案也做得出來（10 秒、1280x720 的 mp4，大約 70 秒），
+        一支大約用掉每週額度的 2%，跟畫圖算在同一個每週額度裡。要寫「不是圖片」，不然它可能畫一張圖。"""
+        say(f"{self.label(account)} 做影片中，{self.video_wait}…")
+        new, out = self._ask(account, f"請生成一段短影片（不是圖片）：{prompt}", out_dir, 600, say)
+        videos = [p for p in new if p.suffix.lower() in VIDEO_EXT]
+        if videos:
+            return Result("ok", videos)
+        if new:  # 給的是圖片：留在 img 裡，但不算成功
+            return Result("fail", message=f"{self.label(account)}：給的是圖片不是影片（圖片留在 img 裡），換下一個帳號試試")
+        if looks_like_limit(out):
+            return Result("limit", message=f"{self.label(account)}：看起來額度用完了，換下一個帳號")
+        return Result("fail", message=f"{self.label(account)}：沒有收到影片，換下一個帳號試試")
 
     def usage(self, account: int) -> dict:
         try:

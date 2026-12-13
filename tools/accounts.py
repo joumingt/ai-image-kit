@@ -107,15 +107,16 @@ def remaining(usage: dict | None, now: float | None = None) -> int | None:
     return min(left) if left else None
 
 
-def account_order(service: str) -> list[int]:
+def account_order(service: str, spent_key: str | None = None) -> list[int]:
     """畫圖時試帳號的順序：還沒用完的在前、剩越多越前面（不知道剩多少的當作還很多），同樣就照編號；
-    用完的排最後，到了恢復時間就回來（全部用完也還是會試，可能已經恢復）"""
+    用完的排最後，到了恢復時間就回來（全部用完也還是會試，可能已經恢復）。
+    spent_key：「用完」另外記的名字（影片的次數跟畫圖分開算，例如 "gemini:video"），剩多少還是看 service 的用量。"""
     state, now = load_state(), time.time()
     usage = state.get("usage", {}).get(service, {})
 
     def key(n: int):
         left = remaining(usage.get(str(n)), now)
-        spent = spent_until(service, n, state) > now or left == 0
+        spent = spent_until(spent_key or service, n, state) > now or left == 0
         return (spent, -(100 if left is None else left), n)
 
     return sorted(enabled_accounts(state), key=key)

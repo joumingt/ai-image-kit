@@ -61,7 +61,12 @@ class Service:
         raise NotImplementedError
 
     def video(self, account: int, prompt: str, out_dir: Path, say) -> Result:
+        """用這個帳號做一段影片（跟 draw 一樣：開始時自己 say「＿＿ 做影片中…」）。這個服務不能做影片就丟 Unsupported。"""
         raise Unsupported
+
+    @property
+    def makes_video(self) -> bool:
+        return type(self).video is not Service.video
 
     def usage(self, account: int) -> dict:
         """這個帳號的剩餘額度。格式（存檔、kit status --json、視窗程式都用這個）：
@@ -73,6 +78,10 @@ class Service:
     # 全部帳號都失敗時的最後一句話
     def all_failed_text(self) -> str:
         return f"每個 {self.name} 帳號都沒有給圖：可能是額度都用完了。"
+
+    def all_failed_video_text(self) -> str:
+        return (f"每個 {self.name} 帳號都沒有做出影片：可能是今天的影片額度用完了、這個帳號的方案不能做影片，"
+                "或描述被拒絕（真人、品牌）。")
 
     def no_account_text(self) -> str:
         return f"{self.name} 沒有可以用的帳號：{login_hint()}"

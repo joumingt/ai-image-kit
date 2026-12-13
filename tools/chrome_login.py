@@ -261,6 +261,53 @@ def fetch_with_chrome(url: str, account: int = 1, referer: str | None = None) ->
             session.close()
 
 
+def download_with_chrome(url: str, account: int, dest: Path, origin: str | None = None) -> tuple[int, str, int]:
+    """用第 account 個帳號的專用 Chrome 下載一個（可能很大的）檔案存到 dest：(狀態碼, 類型, 位元組數)。
+    影片這類檔案 fetch_with_chrome 拿不到內容（Chrome 不會留著影片的內容），改用 DevTools 的
+    Network.loadNetworkResource：由 Chrome 帶著自己的登入狀態去下載，一段一段讀回來寫進檔案。
+    origin：先打開這個網站（例如 https://gemini.google.com/），下載時才算同一個網站、帶得到登入狀態。"""
+    with _debug_chrome(account, origin or "about:blank") as port:
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/json/list", timeout=10) as res:
+            page = next(t for t in json.load(res) if t.get("type") == "page")
+        session = _Session(page["webSocketDebuggerUrl"])
+        try:
+            deadline = time.time() + 30
+            want = "/".join(origin.split("/")[:3]) if origin else ""
+            while want and time.time() < deadline:  # 等真的開到那個網站（一開始的空白頁也算「載入完成」，不能只看 readyState）
+                state = session.call("Runtime.evaluate", {
+                    "expression": "location.origin + ' ' + document.readyState", "returnByValue": True})
+                where, _, ready = str((state.get("result") or {}).get("value", "")).partition(" ")
+                if where == want and ready in ("interactive", "complete"):
+                    break
+                time.sleep(0.5)
+            frame = session.call("Page.getFrameTree")["frameTree"]["frame"]["id"]
+            res = session.call("Network.loadNetworkResource", {
+                "frameId": frame, "url": url, "options": {"disableCache": True, "includeCredentials": True}}).get("resource") or {}
+            status = int(res.get("httpStatusCode") or 0)
+            mime = next((v for k, v in (res.get("headers") or {}).items() if k.lower() == "content-type"), "")
+            if not res.get("success") or not res.get("stream"):
+                return status, mime, 0
+            size = 0
+            tmp = dest.with_name(dest.name + ".part")
+            try:
+                with tmp.open("wb") as f:
+                    while True:
+                        chunk = session.call("IO.read", {"handle": res["stream"], "size": 1 << 20})
+                        data = chunk.get("data") or ""
+                        data = base64.b64decode(data) if chunk.get("base64Encoded") else data.encode("latin-1")
+                        f.write(data)
+                        size += len(data)
+                        if chunk.get("eof") or not chunk:
+                            break
+                session.call("IO.close", {"handle": res["stream"]})
+                os.replace(tmp, dest)
+            finally:
+                tmp.unlink(missing_ok=True)
+            return status, mime.split(";")[0].strip(), size
+        finally:
+            session.close()
+
+
 def open_window(account: int, urls: list[str]) -> subprocess.Popen:
     """打開第 account 個帳號的專用 Chrome「看得到的視窗」（讓使用者登入）。不等它關掉；程式結束後視窗也會留著。"""
     flags = getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)

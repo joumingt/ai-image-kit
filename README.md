@@ -132,6 +132,13 @@ AI 會照 `AGENTS.md` 一步一步做，每一步都會跟你說結果：
 - 不滿意就直接說哪裡要改，例如「貓改成坐著，背景加一盆植物」，它會再畫一張。
 - 要用 Gemini 就說「改用 Gemini 畫」。
 
+### 做影片
+
+跟 AI 說「**做一段影片：一隻柴犬在海邊沙灘上奔跑，夕陽，寫實，橫式 16:9**」。大約等 1 到 3 分鐘，影片（`.mp4`，大約 10 秒、有聲音）會存在 `img` 裡。
+
+- Muse 免費方案也能做，一支大約用掉每週額度的 2%（跟畫圖算在一起）。
+- Gemini 要說「用 Gemini 做影片」。Gemini 的影片另外算次數：Google 說 Pro 方案一天 3 支，免費方案很少或沒有。
+
 ### 不想用 AI，自己下指令也可以
 
 在 `C:\ai-image-kit` 打開 PowerShell：
@@ -142,6 +149,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/kit.ps1 login
 powershell -NoProfile -ExecutionPolicy Bypass -File tools/kit.ps1 check
 powershell -NoProfile -ExecutionPolicy Bypass -File tools/kit.ps1 draw "一隻橘貓趴在窗邊曬太陽，溫暖寫實，橫式 16:9"
 powershell -NoProfile -ExecutionPolicy Bypass -File tools/kit.ps1 gemini "一隻橘貓趴在窗邊曬太陽，溫暖寫實，橫式 16:9"
+powershell -NoProfile -ExecutionPolicy Bypass -File tools/kit.ps1 video "一隻柴犬在海邊沙灘上奔跑，夕陽，寫實，橫式 16:9"
 ```
 
 ### 描述怎麼寫比較好
@@ -186,14 +194,14 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/kit.ps1 gemini "一隻
 
 | 檔案 | 做什麼 |
 |---|---|
-| `tools/kit.ps1` | AI 執行的總入口。`setup`：沒有 uv 就用 winget（或 uv 官網的安裝程式）裝 uv，再用 uv 裝 muse-cli；其他指令（`login`、`check`、`draw`、`gemini`、`update`…）都交給 `tools/kit.py`（有自動更新試用過的版本時，用 `--with-requirements` 帶上） |
+| `tools/kit.ps1` | AI 執行的總入口。`setup`：沒有 uv 就用 winget（或 uv 官網的安裝程式）裝 uv，再用 uv 裝 muse-cli；其他指令（`login`、`check`、`draw`、`gemini`、`video`、`update`…）都交給 `tools/kit.py`（有自動更新試用過的版本時，用 `--with-requirements` 帶上） |
 | `tools/doctor.ps1` | `doctor`：檢查這台電腦能不能用（PowerShell 執行原則、有沒有 Chrome、公司有沒有禁止 Chrome 遠端偵錯、程式會不會被擋、需要的網站連不連得上），只讀不改。`setup` 一開始也會跑 |
 | `tools/kit.py` | Python 這邊的入口。`login`：用一個獨立的資料夾（`%USERPROFILE%\.ai-chrome`）開 Chrome，打開每個服務的登入頁（`login new` 新增一個帳號，第二個帳號的資料夾是 `.ai-chrome-2`）；`check`：確認每個帳號都讀得到登入狀態；`draw`：畫圖；`status`：剩多少；`accounts`：帳號取名、停用、移除 |
 | `tools/chrome_login.py` | **重點在這支**。在背景開那個專用的 Chrome 身分，從 Chrome 裡讀出網站的登入狀態（cookie），讀完就關掉。cookie 只放在記憶體裡 |
 | `tools/accounts.py` | 有哪些帳號、各還剩多少、哪個帳號用完了到什麼時候恢復（記在 `.ai-chrome-state.json`，只有帳號編號、名字、數字和時間，沒有登入資料）；移除帳號時把專用 Chrome 身分丟到資源回收筒 |
 | `tools/runner.py` | 畫圖時挑帳號：先用剩最多的；額度用完、或沒給圖，就換下一個 |
 | `tools/status.py` | `kit status`：每個帳號還剩多少。Muse 是在背景打開 Muse 網頁的「訂閱」頁讀「已使用 N%」；Gemini 是登入時 Gemini 本來就會回傳用量 |
-| `tools/services/` | 一個服務一個檔案。`muse.py`：把登入狀態交給 muse-cli 叫 Muse 畫圖（muse-cli 一定要從檔案讀 cookie，所以每次開一個暫存資料夾給它，**跑完整個刪掉**）；`gemini.py`：把登入狀態交給 gemini-webapi 叫 Gemini 畫圖 |
+| `tools/services/` | 一個服務一個檔案。`muse.py`：把登入狀態交給 muse-cli 叫 Muse 畫圖、做影片（muse-cli 一定要從檔案讀 cookie，所以每次開一個暫存資料夾給它，**跑完整個刪掉**）；`gemini.py`：把登入狀態交給 gemini-webapi 叫 Gemini 畫圖、做影片（Google 不讓別的程式直接下載畫好的圖和影片，所以改用那個帳號的專用 Chrome 去拿） |
 | `tools/updater.py` | 自動更新。懶人包自己：每天看一次這個 repo 的 Releases，有新版就下載、比對 SHA-256、解壓縮到暫存資料夾試跑，過了才換（先備份，換完不能跑就換回來；不碰 `img`）。畫圖工具：每天最多看一次 PyPI，有新版先用 uv 暫時下載來試（不花額度的檢查），能用才換、換不上去就裝回原本的版本。紀錄在 `%USERPROFILE%\.ai-image-kit\` |
 | `VERSION`、`.github/workflows/release.yml` | 懶人包的版本。推 `v` 開頭的 tag 時，GitHub 自動打包 `ai-image-kit.zip` 和它的 SHA-256 發到 Releases；使用者的懶人包從這裡下載、比對 SHA-256、試跑過才換 |
 | `tools/locks.py` | 好幾個程式同時跑時（例如背景更新和畫圖）排隊用同一個 Chrome 身分、同一個紀錄檔 |

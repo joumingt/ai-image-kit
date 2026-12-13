@@ -6,6 +6,7 @@
 
 用法：
   uv run tools/kit.py draw [--via 服務] "描述"   畫一張圖（沒寫 --via 就用 Muse）
+  uv run tools/kit.py video [--via 服務] "描述"  做一段影片（沒寫 --via 就用第一個能做影片的服務）
   uv run tools/kit.py check                      每個帳號、每個服務有沒有登入
   uv run tools/kit.py login [N|new]              打開第 N 個帳號（new＝新增一個）的專用 Chrome 視窗讓使用者登入
   uv run tools/kit.py accounts [add|name|disable|enable|remove] …   帳號管理（kit accounts help 看說明）
@@ -38,6 +39,16 @@ def cmd_draw(args: list[str]) -> int:
     if not args:
         sys.exit('要說畫什麼：kit draw "描述"')
     return runner.make(get(via), " ".join(args))[0]
+
+
+def cmd_video(args: list[str]) -> int:
+    makers = [s for s in SERVICES if s.makes_video]
+    via = makers[0].key if makers else SERVICES[0].key
+    if len(args) >= 2 and args[0] == "--via":
+        via, args = args[1], args[2:]
+    if not args:
+        sys.exit('要說做什麼影片：kit video "描述"')
+    return runner.make(get(via), " ".join(args), job="video")[0]
 
 
 def cmd_check(args: list[str]) -> int:
@@ -246,7 +257,7 @@ def cmd_selftest(args: list[str]) -> int:
     return {"ok": 0, "no_login": 3}.get(c.status, 1)
 
 
-COMMANDS = {"draw": cmd_draw, "check": cmd_check, "login": cmd_login, "status": cmd_status, "accounts": cmd_accounts,
+COMMANDS = {"draw": cmd_draw, "video": cmd_video, "check": cmd_check, "login": cmd_login, "status": cmd_status, "accounts": cmd_accounts,
             "muse": cmd_muse, "update": cmd_update, "version": cmd_version, "selftest": cmd_selftest}
 QUIET = ("update", "selftest", "version")  # 自動更新自己的指令：不印更新訊息、不再開背景檢查
 

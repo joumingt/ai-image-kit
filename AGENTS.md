@@ -46,6 +46,24 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/kit.ps1 <指令> [參�
 - 使用者沒說要文字的話，加上「畫面裡不要有文字和商標」。
 - 不畫真實的人物（明星、政治人物）、不畫品牌商標。使用者要求的話，跟他說會被拒絕、也有法律問題，建議改成一般的描述。
 
+## 使用者要做影片時
+
+1. 先跟使用者說「做影片中，大約要等 1 到 3 分鐘」，再執行（**逾時至少給 10 分鐘**）：
+
+   ```
+   kit video "<描述>"
+   ```
+
+   預設用 Muse。Muse 失敗、沒收到影片、或使用者指定 Gemini：`kit video --via gemini "<描述>"`。
+2. 影片存在 `img/`（`.mp4`，大約 10 秒、1280×720、有聲音）。跟使用者說檔名；他說「打開來看」就 `kit open`。
+3. 描述怎麼寫：照使用者說的，補上**主角在做什麼**（動作）、**場景**、**鏡頭**（例如慢慢推近、跟著跑、空拍）、**風格**、**比例**（橫式 16:9、直式 9:16）。
+   使用者沒說要文字的話，加上「畫面裡不要有文字和商標」。不做真實人物、品牌商標（跟畫圖一樣）。
+4. 額度：
+   - Muse：跟畫圖用**同一個每週額度**，一支影片大約用掉 2%。
+   - Gemini：影片**另外算次數**（Google 說 Pro 方案一天 3 支、Ultra 5 支，免費方案很少或沒有；可能會變）。`kit status` 看不到 Gemini 影片還剩幾支。
+   - 一個帳號的影片次數用完，只會讓它暫時不拿來做影片，畫圖照常。
+5. 回「給的是圖片不是影片」：圖片留在 `img/`，程式會自己換下一個帳號；都不行就改用另一個服務。
+
 ## 登入：一定照這個做
 
 登入狀態是從一個**專用的 Chrome 身分**（`%USERPROFILE%\.ai-chrome`）讀的，`tools/chrome_login.py` 會處理。
@@ -142,6 +160,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/kit.ps1 <指令> [參�
 - 剩餘額度：`kit status`（每個帳號、每個服務一段；`--cached` 只看上次記下的，`--json` 給程式讀）
 - 帳號管理：`kit accounts`（列出）、`kit accounts add`（等於 `kit login new`）、`name`、`disable`、`enable`、`remove`（先問使用者）
 - muse-cli 的其他功能：`kit muse <指令>`，例如 `kit muse history --limit 3`
+- 做影片：`kit video "<描述>"`（`--via gemini` 指定 Gemini）
 - 這台電腦能不能用（裝不起來、公司電腦）：`kit doctor`
 - 有沒有新版：`kit update`（平常每天自動看一次，不用叫）；現在的版本：`kit version`
 
