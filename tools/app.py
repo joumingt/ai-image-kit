@@ -8,8 +8,11 @@
 - 這支是一個只綁 127.0.0.1 的小網頁服務（別台電腦連不到、不會跳防火牆視窗、不用管理員權限），畫面在 tools/ui/。
 - 用 Chrome 的 App 模式打開（沒有網址列，看起來像一般的視窗），用它自己的 Chrome 身分
   （%USERPROFILE%\\.ai-image-kit\\app-chrome）：不碰帳號的專用身分（那些留給背景讀登入狀態），也不碰平常的 Chrome。
-- 讀剩多少、檢查登入都是跑 kit.py status --json --account N：跟 AI 下的指令同一套程式，也照自動更新試過的版本跑。
+- 讀剩多少、檢查登入都是跑 kit.py status --json --account N；畫圖、做影片是跑 kit.py draw|video --via 服務 "描述"
+  （AI_KIT_EVENTS=1：進度一行一個 JSON）。跟 AI 下的指令同一套程式（挑帳號、換帳號、記用完都一樣），也照自動更新試過的版本跑。
   同一個帳號的專用 Chrome 一次只做一件事（chrome_login.py 的鎖），視窗開著時 AI 照樣可以 kit draw，會自己排隊。
+- 「自動」：先用第一個服務（跟 kit draw 一樣），每個帳號都沒做出來就換下一個有登入的服務（AGENTS.md 叫 AI 做的事）。
+- 視窗裡一次只做一件事（畫圖和做影片排隊）；做到一半關掉視窗，這支會等它做完才結束（檔案照樣存進 img）。
 - 只會開一個：已經開著時再點圖示，把原本的視窗帶到前面。視窗關掉，這支也跟著結束。
 - 別的網頁不能叫這個服務做事：只認 127.0.0.1 這個主機名稱、要有打開視窗時給的通行碼（cookie），
   要做事的請求還要是從這個視窗自己發出來的。
@@ -19,35 +22,41 @@
   uv run tools/app.py --no-window [--port N] 只開服務、印出網址，不開視窗（開發、測試用）
   uv run tools/app.py --check               只確認跑得起來（kit.ps1 setup 用，順便把要用的套件先下載好）
 """
+import base64
+import binascii
 import ctypes
+import datetime
 import hmac
 import json
 import os
+import re
 import secrets
 import subprocess
 import sys
 import threading
 import time
 import webbrowser
+from collections import deque
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, quote, unquote, urlsplit
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import status  # noqa: E402
 import updater  # noqa: E402
 from accounts import (MAX_ACCOUNTS, accounts, disabled, display, enabled_accounts, in_use,  # noqa: E402
-                      last_login, load_state, name_of, next_free, remove_account, set_disabled, set_name,
+                      last_login, load_state, name_of, next_free, remaining, remove_account, set_disabled, set_name,
                       spent_until)
 from chrome_login import LoginError, chrome_policy_block, find_chrome, open_window  # noqa: E402
 from locks import file_lock  # noqa: E402
-from services import SERVICES  # noqa: E402
+from services import SERVICES, get  # noqa: E402
 
 TOOLS = Path(__file__).resolve().parent
 ROOT = TOOLS.parent
 UI = TOOLS / "ui"
+IMG = ROOT / "img"                       # 畫好的圖、影片（runner.IMG）
 HOME = updater.DATA                      # %USERPROFILE%\.ai-image-kit（測試時用 AI_KIT_HOME 換掉）
 APP_PROFILE = HOME / "app-chrome"        # 視窗自己的 Chrome 身分
 APP_INFO = HOME / "app.json"             # 開著的那一個：port、通行碼（第二次點圖示時用）
@@ -60,23 +69,52 @@ IDLE_EXIT = 180                          # 3 分鐘沒有收到畫面的消息�
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 TYPES = {".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8",
          ".webp": "image/webp", ".png": "image/png", ".ico": "image/x-icon", ".svg": "image/svg+xml"}
-CSP = ("default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; connect-src 'self'; "
-       "frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+CSP = ("default-src 'self'; img-src 'self' data: blob:; media-src 'self'; style-src 'self'; script-src 'self'; "
+       "connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+MEDIA = {".webp": "image/webp", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif",
+         ".mp4": "video/mp4", ".m4v": "video/mp4", ".webm": "video/webm", ".mov": "video/quicktime"}
+VIDEO = {".mp4", ".m4v", ".webm", ".mov"}
+WORKS = 8                                # 「最近的作品」最多幾個
+SHAPES = {"16:9": "橫式 16:9", "9:16": "直式 9:16", "1:1": "方形 1:1"}
+# 描述裡有這些字＝使用者要畫面裡有字，就不加「畫面裡不要有文字和商標」（AGENTS.md 的規則）
+TEXT_WORDS = ("文字", "字樣", "字幕", "寫著", "寫上", "標題", "標語", "書法", "招牌", "海報", "商標", "logo", "text",
+              "「", "『", '"', "“")
+JOB_WORDS = {
+    # fail＝（標題, 說明）
+    "draw": {"doing": "畫圖中", "made": "畫出來",
+             "fail": ("沒有畫出來",
+                      ("每個帳號都試過了，都沒有給圖。"
+                       "可能是額度用完了，或描述被拒絕（真實的人、品牌商標）。"))},
+    "video": {"doing": "做影片中", "made": "做出影片",
+              "fail": ("沒有做出影片",
+                       ("每個帳號都試過了，都沒有做出影片。"
+                        "可能是今天的影片次數用完了、這個帳號的方案不能做影片，"
+                        "或描述被拒絕（真實的人、品牌商標）。"))},
+}
 
 
 # ---------- 跑 kit 指令 ----------
 
-def run_kit(args: list[str], timeout: float) -> tuple[int, str, str]:
-    """用跟 AI 一樣的方式跑 kit.py（照 pins.txt 的版本），不跳黑色視窗。回傳 (結束代碼, 輸出, 錯誤輸出)"""
+def kit_command(args: list[str]) -> list[str] | None:
+    """跟 AI 一樣的方式跑 kit.py（照 pins.txt 的版本）；找不到 uv 回 None"""
     uv = updater.find_uv()
-    if not uv:
-        return -1, "", "找不到 uv：請跟 AI 說「幫我設定」"
+    return [uv, "run", "-q", *updater.pin_args(), str(updater.KIT), *args] if uv else None
+
+
+def kit_env(**extra: str) -> dict:
     env = {k: v for k, v in os.environ.items() if k != "VIRTUAL_ENV"}  # 這支自己的環境，不要傳給 kit.py
-    env.update(PYTHONIOENCODING="utf-8", PYTHONUTF8="1")
+    env.update(PYTHONIOENCODING="utf-8", PYTHONUTF8="1", **extra)
+    return env
+
+
+def run_kit(args: list[str], timeout: float) -> tuple[int, str, str]:
+    """跑 kit.py、不跳黑色視窗，等它做完。回傳 (結束代碼, 輸出, 錯誤輸出)"""
+    cmd = kit_command(args)
+    if not cmd:
+        return -1, "", "找不到 uv：請跟 AI 說「幫我設定」"
     try:
-        r = subprocess.run([uv, "run", "-q", *updater.pin_args(), str(updater.KIT), *args], capture_output=True, text=True,
-                           encoding="utf-8", errors="replace", timeout=timeout, env=env, stdin=subprocess.DEVNULL,
-                           creationflags=NO_WINDOW, cwd=str(ROOT))
+        r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout,
+                           env=kit_env(), stdin=subprocess.DEVNULL, creationflags=NO_WINDOW, cwd=str(ROOT))
         return r.returncode, r.stdout or "", r.stderr or ""
     except (OSError, subprocess.TimeoutExpired) as e:
         return -1, "", f"{type(e).__name__}: {e}"
@@ -106,6 +144,67 @@ def ago_text(ts: float, now: float) -> str:
     if sec < 86400:
         return f"{int(sec // 3600)} 小時前更新"
     return f"{int(sec // 86400)} 天前更新"
+
+
+def dur_text(sec: float) -> str:
+    sec = int(max(0, sec))
+    return f"{sec} 秒" if sec < 60 else f"{sec // 60} 分 {sec % 60} 秒" if sec % 60 else f"{sec // 60} 分鐘"
+
+
+def shape_prompt(prompt: str, shape: str) -> str:
+    """真的送出去的描述（照 AGENTS.md）：補上比例（描述裡已經寫了比例就不加），
+    沒說要文字的話加「畫面裡不要有文字和商標」。使用者看不到這段，畫面上顯示的是他自己寫的。"""
+    text = " ".join(prompt.split()).rstrip("。，,.、 ")
+    extra = []
+    if shape in SHAPES and not re.search(r"\d+\s*[:：比]\s*\d+", text):
+        extra.append(SHAPES[shape])
+    if not any(w in text.lower() for w in TEXT_WORDS):
+        extra.append("畫面裡不要有文字和商標")
+    return "，".join([text, *extra])
+
+
+def work_file(name) -> Path | None:
+    """img 裡的這個圖或影片（只認 img 資料夾裡、副檔名是圖或影片的檔案）"""
+    if not isinstance(name, str) or not name or "/" in name or "\\" in name or name.startswith("."):
+        return None
+    try:
+        path = (IMG / name).resolve()
+        ok = path.parent == IMG.resolve() and path.suffix.lower() in MEDIA and path.is_file()
+    except OSError:
+        return None
+    return path if ok else None
+
+
+def work_view(path: Path, mtime: float, now: float) -> dict:
+    at, today = datetime.datetime.fromtimestamp(mtime), datetime.date.fromtimestamp(now)
+    if at.date() == today:
+        label = full = f"今天 {at:%H:%M}"
+    elif at.date() == today - datetime.timedelta(days=1):
+        label, full = "昨天", f"昨天 {at:%H:%M}"
+    else:
+        label, full = f"{at.month}/{at.day}", f"{at.month}/{at.day} {at:%H:%M}"
+    ext = path.suffix.lower()
+    png = path.with_suffix(".png")
+    return {"name": path.name, "url": f"/img/{quote(path.name)}?v={int(mtime)}", "video": ext in VIDEO,
+            "label": label, "when": full, "webp": ext == ".webp", "png": png.name if ext == ".webp" and png.exists() else ""}
+
+
+def recent_works(now: float) -> dict:
+    """img 裡最新的作品：all＝圖和影片，video＝只有影片（各最多 WORKS 個）"""
+    found = []
+    try:
+        with os.scandir(IMG) as it:
+            for e in it:
+                if Path(e.name).suffix.lower() in MEDIA and not e.name.startswith(".") and e.is_file():
+                    found.append((e.stat().st_mtime, e.name))
+    except OSError:
+        return {"all": [], "video": []}
+    names = {name.lower() for _, name in found}
+    found = [(mtime, name) for mtime, name in found  # 從 .webp 轉出來的 .png 是同一張圖：不要出現兩次
+             if not (name.lower().endswith(".png") and name.lower()[:-4] + ".webp" in names)]
+    found.sort(reverse=True)
+    items = [work_view(IMG / name, mtime, now) for mtime, name in found[:200]]
+    return {"all": items[:WORKS], "video": [w for w in items if w["video"]][:WORKS]}
 
 
 def _reset_words(when: str) -> str:
@@ -167,6 +266,26 @@ class Flow:
         self.gen = 0             # 每按一次「再試一次」加一：舊的等待就不算了
 
 
+class Job:
+    """視窗裡的一次畫圖／做影片：跑 kit.py draw|video，挑帳號、換帳號、記用完都跟 AI 下的指令一樣"""
+
+    def __init__(self, kind: str, prompt: str, shape: str, service: str):
+        self.kind, self.prompt, self.shape, self.service = kind, prompt, shape, service
+        self.sent = shape_prompt(prompt, shape)
+        self.phase = "queued"     # queued（排隊）→ running → done／failed
+        self.created, self.started, self.ended = time.time(), 0.0, 0.0
+        self.lines: list[str] = []          # runner 的 say（畫面上的 log）
+        self.account: int | None = None     # 正在用的帳號
+        self.via = ""                       # 正在用的服務
+        self.used: set[int] = set()         # 用過的帳號（做完重新讀它們的剩多少）
+        self.tried: list[str] = []          # 試過的服務
+        self.winner: tuple[str, int] | None = None
+        self.files: list[str] = []          # 做好的檔案（img 裡的檔名）
+        self.final = ""                     # 最後怎麼了：failed／none／disabled／unsupported／crash
+        self.tail: deque[str] = deque(maxlen=80)  # 程式的其他輸出（「詳細訊息」）
+        self.quiet = False                  # runner 最後那句給指令列看的話不顯示
+
+
 class App:
     def __init__(self, port: int, token: str):
         self.port, self.token = port, token
@@ -179,6 +298,8 @@ class App:
         self.blocked: list[dict] | None = None   # kit doctor 找到的問題（有的話整個畫面顯示「被鎖住了」）
         self.pc_checking = False
         self.notices: list[str] = []
+        self.jobs: dict[str, Job | None] = {"draw": None, "video": None}
+        self.job_lock = threading.Lock()         # 一次只做一件事（同一個帳號同時送兩件給 Muse 會互相干擾）
         self.last_seen = time.time()
         self.bye_at = 0.0
         self.chrome: subprocess.Popen | None = None
@@ -255,16 +376,22 @@ class App:
         state, now = load_state(), time.time()
         found, off = accounts(), disabled(state)
         rows = []
+        with self.lock:
+            jobs = dict(self.jobs)
+        working = {j.account: JOB_WORDS[j.kind]["doing"] for j in jobs.values() if j and j.phase == "running" and j.account}
         for n in found:
             title = display(n, state) if (len(found) > 1 or name_of(n, state)) else "我的帳號"
             name = name_of(n, state)
             row = {"account": n, "title": name if len(found) == 1 and name else title, "name": name,
-                   "disabled": n in off, "busy": n in self.busy, "services": []}
+                   "disabled": n in off, "busy": n in self.busy, "working": working.get(n, ""), "services": []}
             if n not in off:
                 for i, svc in enumerate(SERVICES):
                     info = self.info_for(n, svc, state)
-                    row["services"].append({"key": svc.key, "name": svc.name, "status": info.get("status"),
-                                            **describe(info, i == 0, spent_until(svc.key, n, state), now)})
+                    entry = {"key": svc.key, "name": svc.name, "status": info.get("status"),
+                             **describe(info, i == 0, spent_until(svc.key, n, state), now)}
+                    if svc.makes_video:
+                        entry["video"] = self.video_view(svc, n, info, entry, i == 0, state, now)
+                    row["services"].append(entry)
             rows.append(row)
         fresh = [self.freshness(n, state) for n in found if n not in off]
         fresh = [t for t in fresh if t]
@@ -276,7 +403,255 @@ class App:
                 "can_add": next_free() is not None, "refreshing": refreshing,
                 "updated": ago_text(min(fresh), now) if fresh else "", "flow": flow,
                 "blocked": self.blocked, "pc_checking": self.pc_checking, "notices": notices,
-                "primary": SERVICES[0].name}
+                "primary": SERVICES[0].name, "now": now,
+                "makers": {kind: [{"key": svc.key, "name": svc.name} for svc in self.makers(kind)] for kind in JOB_WORDS},
+                "usable": {svc.key: self.may_use(svc, state) for svc in SERVICES},
+                "outlook": self.outlook(state, now),
+                "jobs": {kind: self.job_view(j, state) if j else None for kind, j in jobs.items()},
+                "works": recent_works(now)}
+
+    def video_view(self, svc, n: int, info: dict, entry: dict, primary: bool, state: dict, now: float) -> dict:
+        """「做影片」分頁的帳號卡片：影片用完的紀錄另外記（服務:video）"""
+        until = spent_until(f"{svc.key}:video", n, state)
+        if not svc.video_quota_hidden:  # 影片跟畫圖用同一個額度（Muse）：影片用完也是同一條
+            return describe(info, primary, max(until, spent_until(svc.key, n, state)), now)
+        out = {k: v for k, v in entry.items() if k not in ("key", "name", "status", "video")}
+        if info.get("status") != "ok":
+            return out
+        if until > now:
+            return {**out, "foot": f"影片：今天做完了，{_reset_words(status.when_text(until, now))}", "spent": True}
+        return {**out, "foot": "影片：今天還可以做（次數看不到）", "spent": False}
+
+    # ----- 畫圖、做影片 -----
+
+    @staticmethod
+    def makers(kind: str) -> list:
+        return [svc for svc in SERVICES if kind == "draw" or svc.makes_video]
+
+    def may_use(self, svc, state: dict | None = None) -> bool:
+        """有沒有帳號可能用得了這個服務（有一個沒停用、而且不是確定沒登入的帳號）"""
+        state = load_state() if state is None else state
+        return any(self.info_for(n, svc, state).get("status") != "no_login" for n in enabled_accounts(state))
+
+    def outlook(self, state: dict, now: float) -> dict:
+        """每件事（畫圖、影片）每個服務：是不是「每個帳號都用完了」，最早什麼時候恢復。
+        判斷跟 runner 挑帳號一樣（accounts.account_order）：記下的用量是 0，或有用完的紀錄還沒到恢復時間。"""
+        out: dict = {}
+        found, enabled = accounts(), enabled_accounts(state)
+        for kind in JOB_WORDS:
+            per = {}
+            for svc in self.makers(kind):
+                spent_key = svc.key if kind == "draw" else f"{svc.key}:video"
+                usage_all = state.get("usage", {}).get(svc.key, {})
+                free, resets, spent_any = False, [], False
+                for n in enabled:
+                    if self.info_for(n, svc, state).get("status") == "no_login":
+                        continue
+                    usage = usage_all.get(str(n))
+                    until = spent_until(spent_key, n, state)
+                    if not (until > now or remaining(usage, now) == 0):
+                        free = True
+                        break
+                    spent_any = True
+                    times = [until] if until > now else []
+                    times += [w["resets_at"] for w in (usage or {}).get("windows", [])
+                              if (w.get("resets_at") or 0) > now and (w.get("used") or 0) >= 100]
+                    if times:
+                        resets.append((max(times), n))
+                if spent_any and not free:
+                    ts, n = min(resets) if resets else (0, None)
+                    per[svc.key] = {"ts": ts, "when": status.when_text(ts, now) if ts else "",
+                                    "who": display(n, state) if n and len(found) > 1 else ""}
+            out[kind] = per
+        return out
+
+    def job_view(self, job: Job, state: dict) -> dict:
+        names = {svc.key: svc.name for svc in SERVICES}
+        multi = len(accounts()) > 1
+        view = {"kind": job.kind, "prompt": job.prompt, "shape": job.shape, "service": job.service, "phase": job.phase,
+                "started": job.started or job.created, "lines": list(job.lines), "files": [], "took": "", "winner": ""}
+        if job.phase == "queued":
+            other = next((j for j in self.jobs.values() if j and j is not job and j.phase == "running"), None)
+            view["behind"] = "畫圖" if other and other.kind == "draw" else "做影片" if other else ""
+        if job.ended:
+            view["took"] = dur_text(job.ended - job.started)
+        if job.winner:
+            via, n = job.winner
+            view["winner"] = f"{display(n, state)} 的 {names.get(via, via)}" if multi else names.get(via, via)
+        now = time.time()
+        for name in job.files:
+            path = IMG / name
+            try:
+                view["files"].append(work_view(path, path.stat().st_mtime, now))
+            except OSError:
+                pass
+        if job.phase == "failed":
+            title, text = JOB_WORDS[job.kind]["fail"]
+            if job.final == "none":
+                title, text = "沒有可以用的帳號", "每個帳號都沒有登入（或登入用的視窗還開著）。在右邊的帳號按「重新登入」。"
+            elif job.final == "disabled":
+                title, text = "每個帳號都停用了", "在右邊的帳號按 ⋯ →「恢復使用」。"
+            elif job.final not in ("failed", "unsupported"):
+                last = next((t for t in reversed(job.tail) if t.strip()), "") or "程式沒有跑完"
+                title, text = "出錯了", f"最後的訊息：{last[:200]}"
+            alt = next((svc for svc in self.makers(job.kind) if svc.key not in job.tried and self.may_use(svc, state)), None)
+            view.update(title=title, text=text, detail="\n".join(job.tail),
+                        alt={"key": alt.key, "name": alt.name} if alt and job.final in ("failed", "none") else None)
+        return view
+
+    def start_job(self, kind: str, body: dict) -> dict:
+        prompt = str(body.get("prompt") or "").strip()
+        if not prompt:
+            return {"ok": False, "error": "先寫想畫什麼" if kind == "draw" else "先寫想做什麼影片"}
+        if len(prompt) > 2000:
+            return {"ok": False, "error": "描述太長了：最多 2000 個字"}
+        shape = str(body.get("shape") or "16:9")
+        if shape not in SHAPES or (kind == "video" and shape == "1:1"):
+            shape = "16:9"
+        service = str(body.get("service") or "auto")
+        if service != "auto" and service not in [svc.key for svc in self.makers(kind)]:
+            return {"ok": False, "error": "不認得的服務"}
+        with self.lock:
+            current = self.jobs.get(kind)
+            if current and current.phase in ("queued", "running"):
+                return {"ok": False, "error": "上一個還在做：做好了再按"}
+            job = self.jobs[kind] = Job(kind, prompt, shape, service)
+        threading.Thread(target=self._run_job, args=(job,), daemon=True).start()
+        return {"ok": True}
+
+    def _run_job(self, job: Job) -> None:
+        with self.job_lock:
+            job.phase, job.started = "running", time.time()
+            try:
+                order = [get(job.service)] if job.service != "auto" else self.makers(job.kind)
+                for i, svc in enumerate(order):
+                    if i:
+                        if job.final == "disabled" or not self.may_use(svc):
+                            break
+                        job.lines.append(f"{order[i - 1].name} 都沒有{JOB_WORDS[job.kind]['made']}，改用 {svc.name} 試試…")
+                    if self._run_kit_job(job, svc.key):
+                        break
+            except Exception as e:  # noqa: BLE001  畫面上說出錯了就好
+                job.final = "crash"
+                job.tail.append(f"{type(e).__name__}: {e}")
+            finally:
+                job.account = None
+                job.ended = time.time()
+                job.phase = "done" if job.files else "failed"
+        if job.used:  # 用過的帳號剩多少變了：重新讀一次
+            self.refresh(sorted(job.used), force=True)
+
+    def _run_kit_job(self, job: Job, via: str) -> bool:
+        """用這個服務跑一次 kit.py draw|video，邊跑邊收進度。做出檔案回 True"""
+        job.tried.append(via)
+        job.final, job.quiet = "", False
+        cmd = kit_command([job.kind, "--via", via, job.sent])
+        if not cmd:
+            job.final = "crash"
+            job.tail.append("找不到 uv：請跟 AI 說「幫我設定」")
+            return False
+        proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, stdin=subprocess.DEVNULL,
+                                env=kit_env(AI_KIT_EVENTS="1"), creationflags=NO_WINDOW, cwd=str(ROOT))
+
+        def drain():
+            for raw in proc.stderr:
+                text = raw.decode("utf-8", "replace").rstrip()
+                if text:
+                    job.tail.append(text[:500])
+        threading.Thread(target=drain, daemon=True).start()
+        done = False
+        for raw in proc.stdout:
+            text = raw.decode("utf-8", "replace").strip()
+            try:
+                event = json.loads(text)
+            except ValueError:
+                if text:
+                    job.tail.append(text[:500])
+                continue
+            if isinstance(event, dict):
+                with self.lock:
+                    self._event(job, event)
+                done = done or "done" in event
+        proc.wait()
+        if not done and not job.final:
+            job.final = "crash"
+        return bool(job.files)
+
+    def _event(self, job: Job, event: dict) -> None:
+        if "say" in event:
+            if job.quiet:
+                return
+            for part in str(event["say"]).split("\n"):
+                text = part.strip()
+                if not text or text in ("畫好了：", "影片做好了：") or (Path(text).is_absolute() and Path(text).exists()):
+                    continue
+                job.lines.append(text[:300])
+            del job.lines[:-60]
+        elif "step" in event:
+            kind, n, via = event.get("step"), event.get("account"), str(event.get("via") or "")
+            if kind == "start" and isinstance(n, int):
+                job.account, job.via = n, via
+                job.used.add(n)
+            elif kind == "skip" and isinstance(n, int):  # 沒登入、視窗開著…：沒用到額度，做完不用重讀它
+                job.used.discard(n)
+                job.account = None
+            elif kind == "ok" and isinstance(n, int):
+                job.winner = (via, n)
+            elif kind in ("failed", "none", "disabled", "unsupported"):
+                job.final, job.quiet, job.account = kind, True, None
+        elif "notice" in event:
+            self.notices.append(str(event["notice"]))
+        elif "done" in event:
+            for item in event.get("files") or []:
+                path = work_file(Path(str(item)).name)
+                if path and path.name not in job.files:
+                    job.files.append(path.name)
+
+    def clear_job(self, kind: str) -> dict:
+        with self.lock:
+            job = self.jobs.get(kind)
+            if job and job.phase in ("queued", "running"):
+                return {"ok": False, "error": "還在做：做好了再按"}
+            self.jobs[kind] = None
+        return {"ok": True}
+
+    # ----- 作品 -----
+
+    def work_action(self, action: str, body: dict) -> dict:
+        if action == "folder":
+            IMG.mkdir(exist_ok=True)
+            os.startfile(str(IMG))  # 打開 img 資料夾
+            return {"ok": True}
+        path = work_file(body.get("name"))
+        if not path:
+            return {"ok": False, "error": "找不到這個檔案（可能已經搬走或刪掉了）"}
+        if action == "open":
+            os.startfile(str(path))  # 只會是 img 裡的圖或影片（work_file 檢查過副檔名）
+            return {"ok": True}
+        if action == "reveal":
+            subprocess.Popen(f'explorer /select,"{path}"')  # 打開 img 並選好這個檔案
+            return {"ok": True}
+        if action == "png":
+            return self.save_png(path, body.get("data"))
+        return {"ok": False, "error": "不認得的動作"}
+
+    @staticmethod
+    def save_png(path: Path, data) -> dict:
+        """畫面把 .webp 畫到 canvas 轉成 PNG 送過來：存成同名的 .png（已經有同名的檔案就不蓋掉）"""
+        if path.suffix.lower() != ".webp":
+            return {"ok": False, "error": "只有 .webp 要轉"}
+        try:
+            raw = base64.b64decode(str(data or ""), validate=True)
+        except (ValueError, binascii.Error):
+            raw = b""
+        if not raw.startswith(b"\x89PNG\r\n\x1a\n"):
+            return {"ok": False, "error": "轉不成 PNG：再試一次看看"}
+        dest = path.with_suffix(".png")
+        if not dest.exists():
+            tmp = dest.with_name(dest.name + ".tmp")
+            tmp.write_bytes(raw)
+            os.replace(tmp, dest)
+        return {"ok": True, "png": dest.name}
 
     def flow_view(self, state: dict) -> dict:
         f = self.flow
@@ -424,6 +799,10 @@ class App:
             quiet = now - self.last_seen
             if self.chrome is not None and self.chrome.poll() is None and now - started > 8:
                 window = True  # 我們開的 Chrome 一直開著＝視窗就是它（同一個身分已經開著時，Chrome 會交給那個、自己馬上結束）
+            with self.lock:
+                working = any(j and j.phase in ("queued", "running") for j in self.jobs.values())
+            if working:  # 畫到一半視窗關了：等它做完（檔案照樣存進 img），再結束
+                continue
             if self.bye_at and self.bye_at >= self.last_seen and now - self.bye_at > 5:
                 break  # 畫面說它關了，而且之後沒有再出現（重新整理的話幾秒內就會回來）
             if window and self.chrome.poll() is not None and quiet > 5:
@@ -455,6 +834,13 @@ class App:
             return {"ok": True}
         if len(parts) == 3 and parts[:2] == ["api", "login"]:
             return self.login_action(parts[2], body)
+        if len(parts) == 4 and parts[:2] == ["api", "jobs"] and parts[2] in JOB_WORDS:
+            if parts[3] == "start":
+                return self.start_job(parts[2], body)
+            if parts[3] == "clear":
+                return self.clear_job(parts[2])
+        if len(parts) == 3 and parts[:2] == ["api", "works"]:
+            return self.work_action(parts[2], body)
         if len(parts) == 4 and parts[:2] == ["api", "accounts"] and parts[2].isdigit():
             n, action = int(parts[2]), parts[3]
             if n not in accounts():
@@ -503,7 +889,8 @@ def make_handler(app: App):
             self.send_response(code)
             self.send_header("Content-Type", ctype)
             self.send_header("Content-Length", str(len(body)))
-            self.send_header("Cache-Control", "no-store")
+            if "Cache-Control" not in (extra or {}):
+                self.send_header("Cache-Control", "no-store")
             self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("Referrer-Policy", "no-referrer")
             if ctype.startswith("text/html"):
@@ -551,6 +938,9 @@ def make_handler(app: App):
             if url.path == "/api/state":
                 self._json(app.snapshot())
                 return
+            if url.path.startswith("/img/"):
+                self._media(unquote(url.path.removeprefix("/img/")))
+                return
             name = "index.html" if url.path == "/" else "icon.ico" if url.path == "/favicon.ico" else (
                 url.path.removeprefix("/ui/") if url.path.startswith("/ui/") else "")
             file = (UI / name).resolve() if name else None
@@ -561,9 +951,58 @@ def make_handler(app: App):
 
         do_HEAD = do_GET
 
+        def _media(self, name: str) -> None:
+            """img 裡的圖、影片。網址帶著修改時間（?v=），可以放心快取；影片要支援 Range，才能拉進度條"""
+            path = work_file(name)
+            if not path:
+                self._send(404, b"not found", "text/plain")
+                return
+            size = path.stat().st_size
+            start, end, code = 0, size - 1, 200
+            m = re.fullmatch(r"bytes=(\d*)-(\d*)", (self.headers.get("Range") or "").strip())
+            if m and (m[1] or m[2]):
+                if m[1]:
+                    start, end = int(m[1]), min(int(m[2]) if m[2] else size - 1, size - 1)
+                else:
+                    start = max(0, size - int(m[2]))
+                if start > end:
+                    self._send(416, b"", "text/plain", {"Content-Range": f"bytes */{size}"})
+                    return
+                code = 206
+            self.send_response(code)
+            self.send_header("Content-Type", MEDIA[path.suffix.lower()])
+            self.send_header("Content-Length", str(end - start + 1))
+            self.send_header("Accept-Ranges", "bytes")
+            if code == 206:
+                self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
+            self.send_header("Cache-Control", "private, max-age=86400")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.end_headers()
+            if self.command == "HEAD":
+                return
+            try:
+                with path.open("rb") as f:
+                    f.seek(start)
+                    left = end - start + 1
+                    while left > 0:
+                        chunk = f.read(min(left, 256 * 1024))
+                        if not chunk:
+                            break
+                        self.wfile.write(chunk)
+                        left -= len(chunk)
+            except OSError:
+                pass  # 畫面不要了（例如影片只先讀開頭）
+
         def do_POST(self):  # noqa: N802
             # 要做事的請求：通行碼之外，還要是這個視窗自己發的（Origin），別的網頁發不出這種請求
             if not self._allowed() or self.headers.get("Origin") != origin:
+                try:  # 先把送來的內容讀掉（最多 1 MB）再回：沒讀完就關掉連線，Windows 會直接斷線，對方看不到 403
+                    size = int(self.headers.get("Content-Length") or 0)
+                    if 0 < size <= 1 << 20:
+                        self.rfile.read(size)
+                except (ValueError, OSError):
+                    pass
+                self.close_connection = True
                 self._deny()
                 return
             app.last_seen = time.time()
@@ -574,9 +1013,10 @@ def make_handler(app: App):
             if not (self.headers.get("Content-Type") or "").startswith("application/json"):
                 self._json({"ok": False, "error": "格式不對"}, 400)
                 return
+            limit = 64 * 1024 * 1024 if self.path == "/api/works/png" else 65536  # 轉好的 PNG 比較大
             try:
                 size = int(self.headers.get("Content-Length") or 0)
-                body = json.loads(self.rfile.read(size) or b"{}") if 0 <= size <= 65536 else None
+                body = json.loads(self.rfile.read(size) or b"{}") if 0 <= size <= limit else None
             except ValueError:
                 body = None
             if not isinstance(body, dict):
@@ -594,6 +1034,10 @@ class _Server(ThreadingHTTPServer):
     daemon_threads = True
     block_on_close = False       # 結束時不等每個連線：Chrome 會先開好幾個空的連線備用，等下去就關不掉
     allow_reuse_address = False  # Windows 的 SO_REUSEADDR 會讓兩個程式搶同一個 port
+
+    def handle_error(self, request, client_address):
+        if not isinstance(sys.exc_info()[1], ConnectionError):  # 畫面自己斷線（關掉、換頁）不用記
+            super().handle_error(request, client_address)
 
 
 def make_server(port: int | None) -> tuple[ThreadingHTTPServer, App]:

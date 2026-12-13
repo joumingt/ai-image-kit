@@ -83,6 +83,50 @@ footer{text-align:center;color:#6E6359;font-size:13px;padding:24px 10px 30px;bor
 <li>結尾：「，簡單的形狀，沒有陰影，畫面裡不要有文字和商標，方形 1:1」</li>
 <li>插圖是白底，放在奶油色底上要加 <code>mix-blend-mode: multiply</code>，白底才會融進背景。</li>
 <li>不畫真實人物、品牌商標。Muse、Gemini、Chrome 也只寫名字，不放它們的商標。</li>
+</ul>
+<h3>#12 視窗裡畫圖、做影片</h3>
+<p>視窗裡按「開始畫圖」跟 AI 下 <code>kit draw</code> 是同一套程式：挑帳號、換帳號、記用完、自動更新都一樣。視窗只是把進度畫出來。</p>
+<h3>怎麼跑</h3>
+<p>``<code> 畫面  ──POST /api/jobs/draw/start──▶  app.py  ──kit.py draw --via muse &quot;描述&quot;──▶  runner.make ▲                                      │      （AI_KIT_EVENTS=1）                 │ └──── 每 1～2 秒 GET /api/state ◀──────┘◀──── stdout 一行一個 JSON 事件 ◀────────┘ </code>``</p>
+<ul>
+<li><code>AI_KIT_EVENTS=1</code> 時，kit.py 把原本的 stdout 留給事件，其他輸出（muse-cli 的訊息）都改到 stderr：</li>
+<li><code>{&quot;say&quot;: &quot;…&quot;}</code>：runner 印給人看的話，畫面的 log。</li>
+<li><code>{&quot;step&quot;: &quot;start|ok|limit|fail|skip&quot;, &quot;account&quot;: 2, &quot;via&quot;: &quot;muse&quot;}</code>：正在用哪個帳號，帳號卡片標「畫圖中」。</li>
+<li><code>{&quot;step&quot;: &quot;failed|none|disabled|unsupported&quot;}</code>：最後為什麼沒做出來（決定失敗畫面的標題和按鈕）。</li>
+<li><code>{&quot;notice&quot;: &quot;…&quot;}</code>：自動更新的消息。</li>
+<li><code>{&quot;done&quot;: 0, &quot;files&quot;: [&quot;…&quot;]}</code>：做完了。自動更新後重跑的子程序也會送一次，以最後一個為準。</li>
+<li>事件只用 ASCII（<code>json.dumps</code> 預設），不管系統的字碼頁都不會變亂碼。</li>
+<li>stderr 另外收著（最後 80 行），失敗時「詳細訊息」顯示這些。</li>
+</ul>
+<h3>「自動」怎麼挑</h3>
+<ul>
+<li>先用第一個服務（跟 <code>kit draw</code> 一樣是 Muse），每個帳號都沒做出來，再換下一個<b>有人登入</b>的服務（AGENTS.md 叫 AI 做的事）。</li>
+<li>確定每個帳號都沒登入的服務不換過去；每個帳號都停用了也不換。</li>
+<li>指定了服務就只用那個；失敗畫面有「改用 Gemini」可以按。</li>
+</ul>
+<h3>一次只做一件事</h3>
+<ul>
+<li>畫圖和做影片排隊（同一個帳號同時送兩件，網站會互相干擾）。排隊中顯示「等做影片做完就開始」。</li>
+<li>視窗開著時 AI 照樣可以 <code>kit draw</code>：同一個帳號的專用 Chrome 有鎖，會自己排隊。</li>
+<li>做到一半把視窗關掉，app.py 等它做完才結束，檔案照樣存進 <code>img/</code>。</li>
+</ul>
+<h3>送出去的描述</h3>
+<p>照 AGENTS.md 補上使用者沒寫的（畫面上只顯示使用者自己寫的）：</p>
+<ul>
+<li>比例：選的形狀變成「橫式 16:9」「直式 9:16」「方形 1:1」；描述裡已經寫了比例（例如 3:4）就不加。影片沒有方形。</li>
+<li>沒提到文字（文字、標題、海報、招牌、logo、引號…）就加「畫面裡不要有文字和商標」。</li>
+</ul>
+<h3>作品</h3>
+<ul>
+<li>「最近的作品」是 <code>img/</code> 裡最新的 8 個（圖和影片），影片分頁只放影片。從 .webp 轉出來的 .png 不重複出現。</li>
+<li>圖檔由 app.py 的 <code>/img/&lt;檔名&gt;</code> 給：只認 <code>img/</code> 裡、副檔名是圖或影片的檔案；網址帶修改時間，可以放心快取；影片支援 Range（才能拉進度條）。</li>
+<li>轉成 PNG 在畫面裡做：Chrome 本來就看得懂 .webp，畫到 canvas 再存成 PNG 送回去，app.py 存成同名的 .png（已經有就不蓋掉）。不用另外裝東西。</li>
+</ul>
+<h3>測試怎麼做</h3>
+<ul>
+<li>把 <code>app.kit_command</code> 換成一支假的 kit（照描述裡的字決定成功、換服務、全部失敗、程式出錯），假帳號用 <code>AI_CHROME_PROFILE</code>、<code>AI_KIT_HOME</code> 指到暫存資料夾，打 API 檢查每個狀態。</li>
+<li>畫面用背景 Chrome（暫時的身分）照使用者的方式點：寫描述、開始、轉 PNG、看大圖、做影片分頁。截圖就是 <code>a_draw</code> 那張板子的圖。</li>
+<li>真的 kit 跑一次 <code>AI_KIT_EVENTS=1 kit.py draw</code>，確認 stdout 只有 JSON。</li>
 </ul><div class='nav'><a href='index.html'>‹ 目錄</a><a href='empty.html'>1 空的狀態 ›</a></div></main><footer>AI 畫圖懶人包 設計稿</footer><script>
 function fitAll(){document.querySelectorAll('[data-w]').forEach(function(box){
   var f=box.querySelector('iframe');var w=+box.dataset.w,h=+box.dataset.h;

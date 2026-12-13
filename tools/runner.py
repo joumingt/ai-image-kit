@@ -1,6 +1,10 @@
 """換帳號、記錄誰用完了、印共同的訊息。服務（services/）自己只管「用第 n 個帳號做一次」。
 
 say 是印訊息的函式：指令列用 print，視窗程式可以換成自己的（把訊息顯示在畫面上）。
+step 是給程式看的進度（視窗程式用來標出正在用哪個帳號、最後是哪一種失敗）：
+  step("start", n)、step("ok"／"limit"／"fail"／"skip", n)：用第 n 個帳號開始做、做的結果
+  step("failed")：每個帳號都試過了；step("none")：沒有可以用的帳號；step("disabled")：每個帳號都停用了；
+  step("unsupported")：這個服務不能做這件事
 """
 import time
 from pathlib import Path
@@ -40,26 +44,34 @@ def refresh_stale(svc: Service, say=print) -> None:
         refresh_usage(svc, n)
 
 
+def _no_step(kind: str, account: int | None = None) -> None:
+    pass
+
+
 def make(svc: Service, prompt: str, say=print, out_dir: Path = IMG, retry: bool = True,
-         job: str = "draw") -> tuple[int, list[Path]]:
+         job: str = "draw", step=_no_step) -> tuple[int, list[Path]]:
     """先用「還沒用完、剩最多」的帳號畫（job="video" 是做影片），失敗就換下一個，成功就停。回傳 (結束代碼, 新檔案)。
     全部失敗、而且有帳號不是因為額度用完（可能是網站改版、工具要更新）：先看工具有沒有新版，換好就再做一次（retry）。
     影片的次數跟畫圖分開算：影片用完不會讓這個帳號不能畫圖（用完的紀錄記在「服務:video」）。"""
     video = job == "video"
     if video and not svc.makes_video:
         say(f"{svc.name} 不能做影片（可以做影片的：{'、'.join(s.name for s in SERVICES if s.makes_video)}）")
+        step("unsupported")
         return 1, []
     spent_key = f"{svc.key}:video" if video else svc.key
     out_dir.mkdir(exist_ok=True)
     refresh_stale(svc, say)
     tried = failed = False
     for n in account_order(svc.key, spent_key):
+        step("start", n)
         try:
             result = (svc.video if video else svc.draw)(n, prompt, out_dir, say)
         except NotReady as e:
             say(f"{svc.label(n)}：跳過，{e}")
+            step("skip", n)
             continue
         tried = True
+        step(result.status, n)
         if result.status == "ok":
             mark_ok(spent_key, n)
             say("\n影片做好了：" if video else "\n畫好了：")
@@ -78,16 +90,19 @@ def make(svc: Service, prompt: str, say=print, out_dir: Path = IMG, retry: bool 
         if tool:
             say("用新版再做一次…")
             if not tool.restart:
-                return make(svc, prompt, say, out_dir, retry=False, job=job)
+                return make(svc, prompt, say, out_dir, retry=False, job=job, step=step)
             if out_dir == IMG:  # 新版的 Python 套件要重開程式才會載入：用新版重跑一次同一個指令
                 before = set(out_dir.iterdir())
                 code = updater.rerun([job, "--via", svc.key, prompt])
                 return code, sorted(set(out_dir.iterdir()) - before)
     if not tried and accounts() and not enabled_accounts():
+        step("disabled")
         say("\n每個帳號都停用了：要恢復的話執行 kit accounts enable <編號>")
     elif not tried:
+        step("none")
         say("\n" + svc.no_account_text())
     else:
+        step("failed")
         say("\n" + (svc.all_failed_video_text() if video else svc.all_failed_text()))
     return 1, []
 

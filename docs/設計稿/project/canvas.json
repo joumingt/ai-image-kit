@@ -183,6 +183,14 @@
    "h": 918,
    "title": "#12 最近的作品：點一下放大",
    "page": "draw"
+  },
+  "a_draw.dc.html": {
+   "x": 4880,
+   "y": 0,
+   "w": 1860,
+   "h": 810,
+   "title": "#12 已經做好：畫圖與做影片",
+   "page": "draw"
   }
  },
  "order": [
@@ -203,7 +211,8 @@
   "n14_window_open.dc.html",
   "n15_locked.dc.html",
   "n16_draw_fail.dc.html",
-  "n17_viewer.dc.html"
+  "n17_viewer.dc.html",
+  "a_draw.dc.html"
  ],
  "notes": {},
  "designSystems": []

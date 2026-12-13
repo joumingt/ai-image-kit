@@ -16,8 +16,13 @@
   uv run tools/kit.py version                    懶人包和畫圖工具現在的版本
 
 服務：muse、gemini（清單在 tools/services/__init__.py）。
+
+視窗程式（tools/app.py）跑 draw、video 時會設環境變數 AI_KIT_EVENTS=1：進度改成一行一個 JSON 印到 stdout
+（{"say": 訊息}、{"step": 種類, "account": 編號, "via": 服務}、{"notice": 自動更新的訊息}、最後 {"done": 結束代碼, "files": [檔案]}），
+其他輸出（muse-cli 的回覆這些）改印到 stderr。
 """
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -32,13 +37,35 @@ from chrome_login import LoginError, open_window  # noqa: E402
 from services import SERVICES, get  # noqa: E402
 
 
+EVENTS = None  # 視窗程式要的進度輸出（AI_KIT_EVENTS=1 時是原本的 stdout）
+
+
+def emit(**event) -> None:
+    """印一行給視窗程式看的 JSON（只用英數字元，不管主控台是什麼編碼都不會壞）"""
+    try:
+        EVENTS.write(json.dumps(event) + "\n")
+        EVENTS.flush()
+    except (AttributeError, OSError, ValueError):
+        pass  # 視窗不在了：照樣做完，檔案還是會存進 img
+
+
+def _make(via: str, prompt: str, job: str = "draw") -> int:
+    svc = get(via)
+    if EVENTS is None:
+        return runner.make(svc, prompt, job=job)[0]
+    code, files = runner.make(svc, prompt, say=lambda msg: emit(say=msg), job=job,
+                              step=lambda kind, n=None: emit(step=kind, account=n, via=svc.key))
+    emit(done=code, files=[str(p) for p in files])
+    return code
+
+
 def cmd_draw(args: list[str]) -> int:
     via = SERVICES[0].key
     if len(args) >= 2 and args[0] == "--via":
         via, args = args[1], args[2:]
     if not args:
         sys.exit('要說畫什麼：kit draw "描述"')
-    return runner.make(get(via), " ".join(args))[0]
+    return _make(via, " ".join(args))
 
 
 def cmd_video(args: list[str]) -> int:
@@ -48,7 +75,7 @@ def cmd_video(args: list[str]) -> int:
         via, args = args[1], args[2:]
     if not args:
         sys.exit('要說做什麼影片：kit video "描述"')
-    return runner.make(get(via), " ".join(args), job="video")[0]
+    return _make(via, " ".join(args), job="video")
 
 
 def cmd_check(args: list[str]) -> int:
@@ -266,13 +293,19 @@ QUIET = ("update", "selftest", "version")  # 自動更新自己的指令：不�
 
 
 def main(argv: list[str] | None = None) -> int:
+    global EVENTS
     args = sys.argv[1:] if argv is None else argv
     if not args or args[0] in ("-h", "--help") or args[0] not in COMMANDS:
         print(__doc__)
         return 0
+    if os.environ.get("AI_KIT_EVENTS") == "1" and args[0] in ("draw", "video"):
+        EVENTS, sys.stdout = sys.stdout, sys.stderr  # stdout 只留給進度；muse-cli 的回覆這些印到 stderr
     if args[0] not in QUIET:
         for line in updater.pop_notices():  # 背景更新好了：告訴使用者一行就好（--json 時印到 stderr，不弄壞 JSON）
-            print(f"（自動更新：{line}）", file=sys.stderr if "--json" in args else sys.stdout)
+            if EVENTS is not None:
+                emit(notice=line)
+            else:
+                print(f"（自動更新：{line}）", file=sys.stderr if "--json" in args else sys.stdout)
     try:
         return COMMANDS[args[0]](args[1:])
     finally:

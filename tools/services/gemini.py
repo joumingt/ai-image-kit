@@ -141,6 +141,7 @@ class Gemini(Service):
     login_url = "https://gemini.google.com/app"
     draw_wait = "通常要 20 到 60 秒"
     video_wait = "大約要等 1 到 3 分鐘"
+    video_quota_hidden = True  # 影片另外算次數（一天幾支看方案），用量頁看不到
     login_step_first = "在 Gemini 分頁登入 Google（只用 Muse 可以跳過）；跳出「要登入 Chrome 嗎」「開啟同步」，按「不用了」"
     login_step_more = "在 Gemini 分頁登入「另一個」Google 帳號（沒有就跳過）；跳出「要登入 Chrome 嗎」「開啟同步」，按「不用了」"
 
