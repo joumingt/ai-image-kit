@@ -1,4 +1,4 @@
-/* 「AI 畫圖」視窗。顏色、字級、元件跟 design/mockup.html 一樣（改這裡要先改設計稿） */
+/* 「AI 畫圖」視窗。顏色、字級、元件跟 docs/設計稿/ 的稿子一樣，規範在 docs/art-style.md（改這裡要先改設計稿） */
 :root {
   --bg: #FBF8F3;
   --surface: #FFFFFF;

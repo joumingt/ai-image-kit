@@ -1,0 +1,210 @@
+{
+ "v": 3,
+ "createdOnFiles": {
+  "v": 1,
+  "at": "2026-12-13T10:00:00Z"
+ },
+ "title": "AI 畫圖懶人包 視窗設計稿",
+ "launch": {
+  "view": "canvas",
+  "page": "draw"
+ },
+ "pages": [
+  {
+   "id": "draw",
+   "name": "畫圖與作品"
+  },
+  {
+   "id": "video",
+   "name": "做影片"
+  },
+  {
+   "id": "accounts",
+   "name": "帳號與剩多少"
+  },
+  {
+   "id": "login",
+   "name": "新增帳號與登入"
+  },
+  {
+   "id": "empty",
+   "name": "空的狀態"
+  },
+  {
+   "id": "errors",
+   "name": "錯誤與提醒"
+  },
+  {
+   "id": "ui",
+   "name": "總覽"
+  }
+ ],
+ "boards": {
+  "Main.dc.html": {
+   "x": 0,
+   "y": -1300,
+   "w": 1140,
+   "h": 900,
+   "title": "總覽",
+   "page": "ui"
+  },
+  "n01_home.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1140,
+   "h": 1252,
+   "title": "#12 首頁：畫圖、最近的作品、帳號",
+   "page": "draw"
+  },
+  "n02_cards.dc.html": {
+   "x": 0,
+   "y": 2800,
+   "w": 1140,
+   "h": 1024,
+   "title": "#11 帳號卡片的各種狀態（含 ⋯ 選單）",
+   "page": "accounts"
+  },
+  "n03_remove.dc.html": {
+   "x": 1220,
+   "y": 2800,
+   "w": 1140,
+   "h": 919,
+   "title": "#11 移除帳號：再確認一次",
+   "page": "accounts"
+  },
+  "n04_add_steps.dc.html": {
+   "x": 0,
+   "y": 4200,
+   "w": 1140,
+   "h": 970,
+   "title": "#11 新增帳號：三個大步驟（等待中）",
+   "page": "login"
+  },
+  "n05_add_ok.dc.html": {
+   "x": 1220,
+   "y": 4200,
+   "w": 1140,
+   "h": 918,
+   "title": "#11 新增帳號：成功",
+   "page": "login"
+  },
+  "n06_add_fail.dc.html": {
+   "x": 2440,
+   "y": 4200,
+   "w": 1140,
+   "h": 944,
+   "title": "#11 新增帳號：好像還沒登入",
+   "page": "login"
+  },
+  "n07_drawing.dc.html": {
+   "x": 1220,
+   "y": 0,
+   "w": 1140,
+   "h": 995,
+   "title": "#12 畫圖中（含自動換帳號）",
+   "page": "draw"
+  },
+  "n08_done.dc.html": {
+   "x": 2440,
+   "y": 0,
+   "w": 1140,
+   "h": 970,
+   "title": "#12 畫好了",
+   "page": "draw"
+  },
+  "n09_video.dc.html": {
+   "x": 0,
+   "y": 1400,
+   "w": 1140,
+   "h": 945,
+   "title": "#12 做影片",
+   "page": "video"
+  },
+  "n10_video_done.dc.html": {
+   "x": 1220,
+   "y": 1400,
+   "w": 1140,
+   "h": 893,
+   "title": "#12 影片做好了",
+   "page": "video"
+  },
+  "n11_empty_accounts.dc.html": {
+   "x": 0,
+   "y": 5600,
+   "w": 1140,
+   "h": 893,
+   "title": "#11 空的狀態：還沒有帳號（第一次打開）",
+   "page": "empty"
+  },
+  "n12_empty_works.dc.html": {
+   "x": 1220,
+   "y": 5600,
+   "w": 1140,
+   "h": 821,
+   "title": "#12 空的狀態：還沒有作品",
+   "page": "empty"
+  },
+  "n13_all_spent.dc.html": {
+   "x": 0,
+   "y": 7000,
+   "w": 1140,
+   "h": 918,
+   "title": "#12 錯誤：每個帳號都用完了",
+   "page": "errors"
+  },
+  "n14_window_open.dc.html": {
+   "x": 1220,
+   "y": 7000,
+   "w": 1140,
+   "h": 893,
+   "title": "#11 錯誤：專用的 Chrome 視窗還開著",
+   "page": "errors"
+  },
+  "n15_locked.dc.html": {
+   "x": 2440,
+   "y": 7000,
+   "w": 1140,
+   "h": 919,
+   "title": "#11 錯誤：這台電腦被公司鎖住了（kit doctor 的結果）",
+   "page": "errors"
+  },
+  "n16_draw_fail.dc.html": {
+   "x": 3660,
+   "y": 7000,
+   "w": 1140,
+   "h": 1071,
+   "title": "#12 錯誤：沒有畫出來",
+   "page": "errors"
+  },
+  "n17_viewer.dc.html": {
+   "x": 3660,
+   "y": 0,
+   "w": 1140,
+   "h": 918,
+   "title": "#12 最近的作品：點一下放大",
+   "page": "draw"
+  }
+ },
+ "order": [
+  "Main.dc.html",
+  "n01_home.dc.html",
+  "n02_cards.dc.html",
+  "n03_remove.dc.html",
+  "n04_add_steps.dc.html",
+  "n05_add_ok.dc.html",
+  "n06_add_fail.dc.html",
+  "n07_drawing.dc.html",
+  "n08_done.dc.html",
+  "n09_video.dc.html",
+  "n10_video_done.dc.html",
+  "n11_empty_accounts.dc.html",
+  "n12_empty_works.dc.html",
+  "n13_all_spent.dc.html",
+  "n14_window_open.dc.html",
+  "n15_locked.dc.html",
+  "n16_draw_fail.dc.html",
+  "n17_viewer.dc.html"
+ ],
+ "notes": {},
+ "designSystems": []
+}

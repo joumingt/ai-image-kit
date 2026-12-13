@@ -1,4 +1,4 @@
-// 「AI 畫圖」視窗的畫面：每 2 秒問一次 /api/state，照狀態畫出來（畫面照 design/mockup.html）。
+// 「AI 畫圖」視窗的畫面：每 2 秒問一次 /api/state，照狀態畫出來（畫面照 docs/設計稿/ 的稿子）。
 // 使用者打的字（帳號名字）一律用 textContent 放進去，不用 innerHTML。
 "use strict";
 

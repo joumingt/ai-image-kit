@@ -13,7 +13,7 @@
 - 只會開一個：已經開著時再點圖示，把原本的視窗帶到前面。視窗關掉，這支也跟著結束。
 - 別的網頁不能叫這個服務做事：只認 127.0.0.1 這個主機名稱、要有打開視窗時給的通行碼（cookie），
   要做事的請求還要是從這個視窗自己發出來的。
-- 畫面照 design/mockup.html 做；畫面有改，先改設計稿（design/README.md）。
+- 畫面照 docs/設計稿/（看 設計稿.html）做；畫面有改，先改設計稿（docs/設計稿/README.md），樣式規範在 docs/art-style.md。
 
   uv run tools/app.py                       打開視窗（kit.ps1 app、桌面圖示都是這個）
   uv run tools/app.py --no-window [--port N] 只開服務、印出網址，不開視窗（開發、測試用）

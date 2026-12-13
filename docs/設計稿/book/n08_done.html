@@ -1,0 +1,45 @@
+<!doctype html><html lang='zh-Hant'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><meta name='robots' content='noindex,nofollow'><title>畫好了・AI 畫圖懶人包 設計稿教科書</title><style>
+*{box-sizing:border-box}
+body{margin:0;font-family:'Microsoft JhengHei UI','Microsoft JhengHei','PingFang TC',sans-serif;color:#2B2620;background:#FBF8F3;line-height:1.7}
+a{color:#1E7770}
+.top{background:#2B2620;color:#FCEAE3;padding:8px 18px;font-size:14px;display:flex;gap:14px;align-items:center;flex-wrap:wrap}
+.top a{color:#FCEAE3;text-decoration:none}
+.hero{background:linear-gradient(120deg,#FCEAE3,#E2F2EF);padding:34px 24px;border-bottom:1px solid #E8E1D7}
+.hero h1{margin:0;font-size:clamp(26px,5vw,40px)}
+.hero p{margin:8px 0 0;max-width:760px}
+main{max-width:1180px;margin:0 auto;padding:18px}
+.toc{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px}
+.ch{display:block;border:1px solid #E8E1D7;border-radius:16px;padding:12px 14px;background:#fff;text-decoration:none;color:inherit;box-shadow:0 1px 2px rgba(60,40,20,.06),0 4px 16px rgba(60,40,20,.06)}
+.ch:hover{transform:translateY(-2px)}
+.ch b{display:block;font-size:18px}.ch i{font-style:normal;color:#6E6359;font-size:14px}
+.ch.zero{background:#FFF5DB}
+.crumb{color:#6E6359;font-size:14px;margin:4px 0 14px}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:14px}
+.card{display:block;border:1px solid #E8E1D7;border-radius:16px;background:#fff;overflow:hidden;text-decoration:none;color:inherit;box-shadow:0 1px 2px rgba(60,40,20,.06),0 4px 16px rgba(60,40,20,.06)}
+.thumb{position:relative;height:200px;overflow:hidden;background:#F1ECE4;border-bottom:1px solid #E8E1D7}
+.thumb iframe{position:absolute;left:0;top:0;border:0;transform-origin:0 0;pointer-events:none}
+.card p{margin:8px 12px 10px;font-size:15px}
+.tag{display:inline-block;padding:0 8px;border:2px solid #2B2620;border-radius:99px;background:#FCEAE3;font-size:12px;margin-right:6px;font-weight:700}
+.nav{display:flex;justify-content:space-between;gap:10px;margin:18px 0;flex-wrap:wrap}
+.nav a,.nav span{border:2px solid #E8E1D7;border-radius:99px;padding:6px 16px;background:#fff;text-decoration:none;color:inherit}
+.nav span{opacity:.35}
+.stage{border:1px solid #E8E1D7;border-radius:16px;background:#F1ECE4;overflow:auto;-webkit-overflow-scrolling:touch}
+.stage .inner{position:relative}
+.stage iframe{position:absolute;left:0;top:0;border:0;transform-origin:0 0}
+.tip{color:#6E6359;font-size:14px;margin:8px 2px}
+.doc h2{border-left:8px solid #C4502C;padding-left:10px;margin-top:34px}
+.doc h3,.doc h4{color:#1E7770}
+.doc table{border-collapse:collapse;margin:10px 0;display:block;overflow:auto}
+.doc td,.doc th{border:1px solid #E8E1D7;padding:4px 8px;vertical-align:top}
+.doc code{background:#F1ECE4;border-radius:6px;padding:0 4px;font-size:.92em}
+.doc blockquote{margin:10px 0;padding:6px 12px;border-left:5px solid #D69A00;background:#FFF5DB}
+footer{text-align:center;color:#6E6359;font-size:13px;padding:24px 10px 30px;border-top:1px dashed #E8E1D7;margin-top:30px}
+</style></head><body><div class='top'><a href='index.html'>📘 AI 畫圖懶人包 設計稿教科書</a></div><main><div class='crumb'><a href='index.html'>目錄</a> › <a href='draw.html'>3 畫圖與作品</a> › 畫好了</div><h1 style='font-size:clamp(20px,3.5vw,30px)'><span class=tag>#12</span>畫好了</h1><div class='stage' data-w='1140' data-h='970' data-min='0.45'><div class='inner'><iframe src='../板/n08_done.html' title='畫好了'></iframe></div></div><p class='tip'>稿子照原樣縮到看得完整。每張稿子下面的說明寫了做的時候要注意什麼、為什麼這樣做。</p><div class='nav'><a href='n17_viewer.html'>‹ 上一張</a><a href='../板/n08_done.html' target='_blank' rel='noopener'>看原尺寸 ↗</a><a href='n07_drawing.html'>下一張 ›</a></div></main><footer>AI 畫圖懶人包 設計稿</footer><script>
+function fitAll(){document.querySelectorAll('[data-w]').forEach(function(box){
+  var f=box.querySelector('iframe');var w=+box.dataset.w,h=+box.dataset.h;
+  var k=Math.min(1,box.clientWidth/w);if(box.dataset.min){k=Math.max(k,+box.dataset.min);}
+  f.style.width=w+'px';f.style.height=h+'px';f.style.transform='scale('+k+')';
+  var inner=box.querySelector('.inner');if(inner){inner.style.width=(w*k)+'px';inner.style.height=(h*k)+'px';}
+});}
+addEventListener('resize',fitAll);addEventListener('load',fitAll);fitAll();
+</script></body></html>

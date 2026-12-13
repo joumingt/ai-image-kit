@@ -1,0 +1,94 @@
+<!doctype html><html lang='zh-Hant'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><meta name='robots' content='noindex,nofollow'><title>0 設計原則・AI 畫圖懶人包 設計稿教科書</title><style>
+*{box-sizing:border-box}
+body{margin:0;font-family:'Microsoft JhengHei UI','Microsoft JhengHei','PingFang TC',sans-serif;color:#2B2620;background:#FBF8F3;line-height:1.7}
+a{color:#1E7770}
+.top{background:#2B2620;color:#FCEAE3;padding:8px 18px;font-size:14px;display:flex;gap:14px;align-items:center;flex-wrap:wrap}
+.top a{color:#FCEAE3;text-decoration:none}
+.hero{background:linear-gradient(120deg,#FCEAE3,#E2F2EF);padding:34px 24px;border-bottom:1px solid #E8E1D7}
+.hero h1{margin:0;font-size:clamp(26px,5vw,40px)}
+.hero p{margin:8px 0 0;max-width:760px}
+main{max-width:1180px;margin:0 auto;padding:18px}
+.toc{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px}
+.ch{display:block;border:1px solid #E8E1D7;border-radius:16px;padding:12px 14px;background:#fff;text-decoration:none;color:inherit;box-shadow:0 1px 2px rgba(60,40,20,.06),0 4px 16px rgba(60,40,20,.06)}
+.ch:hover{transform:translateY(-2px)}
+.ch b{display:block;font-size:18px}.ch i{font-style:normal;color:#6E6359;font-size:14px}
+.ch.zero{background:#FFF5DB}
+.crumb{color:#6E6359;font-size:14px;margin:4px 0 14px}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:14px}
+.card{display:block;border:1px solid #E8E1D7;border-radius:16px;background:#fff;overflow:hidden;text-decoration:none;color:inherit;box-shadow:0 1px 2px rgba(60,40,20,.06),0 4px 16px rgba(60,40,20,.06)}
+.thumb{position:relative;height:200px;overflow:hidden;background:#F1ECE4;border-bottom:1px solid #E8E1D7}
+.thumb iframe{position:absolute;left:0;top:0;border:0;transform-origin:0 0;pointer-events:none}
+.card p{margin:8px 12px 10px;font-size:15px}
+.tag{display:inline-block;padding:0 8px;border:2px solid #2B2620;border-radius:99px;background:#FCEAE3;font-size:12px;margin-right:6px;font-weight:700}
+.nav{display:flex;justify-content:space-between;gap:10px;margin:18px 0;flex-wrap:wrap}
+.nav a,.nav span{border:2px solid #E8E1D7;border-radius:99px;padding:6px 16px;background:#fff;text-decoration:none;color:inherit}
+.nav span{opacity:.35}
+.stage{border:1px solid #E8E1D7;border-radius:16px;background:#F1ECE4;overflow:auto;-webkit-overflow-scrolling:touch}
+.stage .inner{position:relative}
+.stage iframe{position:absolute;left:0;top:0;border:0;transform-origin:0 0}
+.tip{color:#6E6359;font-size:14px;margin:8px 2px}
+.doc h2{border-left:8px solid #C4502C;padding-left:10px;margin-top:34px}
+.doc h3,.doc h4{color:#1E7770}
+.doc table{border-collapse:collapse;margin:10px 0;display:block;overflow:auto}
+.doc td,.doc th{border:1px solid #E8E1D7;padding:4px 8px;vertical-align:top}
+.doc code{background:#F1ECE4;border-radius:6px;padding:0 4px;font-size:.92em}
+.doc blockquote{margin:10px 0;padding:6px 12px;border-left:5px solid #D69A00;background:#FFF5DB}
+footer{text-align:center;color:#6E6359;font-size:13px;padding:24px 10px 30px;border-top:1px dashed #E8E1D7;margin-top:30px}
+</style></head><body><div class='top'><a href='index.html'>📘 AI 畫圖懶人包 設計稿教科書</a></div><main class='doc'><div class='crumb'><a href='index.html'>目錄</a> › 0 設計原則</div><h1>0　設計原則</h1><p class='tip'>做每個畫面之前先看的規矩：給誰用、用字、顏色和樣式、插圖。後面每一章的稿子都照這些做。</p><p>「AI 畫圖」視窗（<code>tools/app.py</code>、<code>tools/ui/</code>）的畫面都照這份做。每個畫面長什麼樣子在 <code>docs/設計稿/</code>（看 <code>設計稿.html</code>）。 視窗只是輔助：主要用法還是使用者跟自己的 AI 說話，AI 照 <code>AGENTS.md</code> 跑 <code>kit</code> 指令。視窗能做的事，<code>kit</code> 指令都要能做。</p>
+<h3>給誰用</h3>
+<p>使用者多半沒有程式背景，可能是長輩，也可能用公司的電腦。所以：</p>
+<ul>
+<li>字要大：內文 17px，次要說明不小於 13px。按鈕高 48px，主要按鈕 56px。</li>
+<li>一個畫面只有一個主要按鈕（珊瑚橘色）。</li>
+<li>做不到的事不要出現。例如沒有帳號時，整個畫面只有「新增帳號」，不顯示畫圖區。</li>
+<li>出錯時寫<b>現在要做什麼</b>，並給一個按鈕，例如「把視窗關掉，再按繼續」。不要只寫「發生錯誤」。</li>
+<li>打中文要按 Enter 選字，所以描述框的 Enter 是換行，不是送出（Ctrl+Enter 才是開始畫圖）。用輸入法選字的時候畫面不重畫。</li>
+</ul>
+<h3>用字</h3>
+<ul>
+<li>寫白話，跟 <code>AGENTS.md</code> 對使用者說的話一樣。</li>
+<li>❌ 畫面上不出現這些字：cookie、token、CLI、API、profile、CDP、port、JSON、錯誤代碼。</li>
+<li>專用 Chrome 身分寫成「帳號專用的 Chrome 視窗」。</li>
+<li>額度寫成「剩多少」。</li>
+<li>剩多少的字和 <code>tools/status.py</code> 的 <code>remaining_words</code> 一樣：</li>
+</ul>
+<table><tr><th>剩下</th><th>字</th><th>顏色</th></tr><tr><td>70% 以上</td><td>還很多</td><td>綠</td></tr><tr><td>40%～70%</td><td>剩一半左右</td><td>綠</td></tr><tr><td>15%～40%</td><td>剩不多</td><td>黃</td></tr><tr><td>0～15%</td><td>快用完了</td><td>紅</td></tr><tr><td>0</td><td>用完了</td><td>紅</td></tr></table>
+<p>恢復時間用 <code>when_text</code> 的寫法：今天 16:08、明天 09:00、12/17（四）。</p>
+<ul>
+<li>帳號名字用 <code>accounts</code> 的寫法：「帳號 2（公司的）」。只有一個帳號時寫「我的帳號」。數字後面接中文時空一格（「帳號 3 登入好了」）。</li>
+<li>不顯示 Email 或帳號 ID。帳號只用編號和使用者自己取的名字來分（截圖分享出去也不會洩漏）。</li>
+</ul>
+<h3>顏色和樣式</h3>
+<p>跟每張稿子 <code>&lt;helmet&gt;</code> 裡的 <code>:root</code>、<code>tools/ui/app.css</code> 一樣。</p>
+<table><tr><th>名稱</th><th>色碼</th><th>用在哪裡</th></tr><tr><td><code>--bg</code></td><td>#FBF8F3</td><td>視窗底色（暖白）</td></tr><tr><td><code>--surface</code></td><td>#FFFFFF</td><td>卡片</td></tr><tr><td><code>--brand</code></td><td>#C4502C</td><td>主要按鈕（白字對比 4.6:1）</td></tr><tr><td><code>--teal</code></td><td>#1E7770</td><td>次要強調、連結、進度</td></tr><tr><td><code>--ok</code> / <code>--warn</code> / <code>--bad</code></td><td>#2E9A58 / #D69A00 / #CF4242</td><td>剩多少的長條</td></tr><tr><td>狀態字</td><td>#23804A / #8A6200 / <code>--bad</code></td><td>「還很多」這類字（白底對比 4.5:1 以上）</td></tr><tr><td><code>--off</code></td><td>#BDB4AA</td><td>看不到、停用</td></tr></table>
+<ul>
+<li>字型：Microsoft JhengHei UI（微軟正黑體），Windows 內建，不從網路載字型。</li>
+<li>圓角：卡片 16px，按鈕 12px。按鈕的字不換行、不被擠扁。</li>
+<li>視窗大小：預設 1100×720，最小 960×640。變窄時左邊的列可以換行，但不要出現左右捲軸；變高時「最近的作品」跟著變高。</li>
+</ul>
+<h3>版面</h3>
+<ul>
+<li>首頁：左邊做事（寫描述 → 開始畫圖 → 最近的作品），右邊 340px 一直看得到每個帳號還剩多少。上面兩個分頁：畫圖、做影片。</li>
+<li>結果畫面（畫好了、影片做好了）：左邊大圖，右邊 300px 一排按鈕。</li>
+<li>步驟、空的狀態、錯誤：整頁置中，一張插圖、一句標題、一句說明、一個主要按鈕。</li>
+<li>對話框（移除帳號、作品放大）：預設焦點放在不會出事的按鈕（「先不要」「關閉」），Esc、點旁邊暗的地方可以關掉。</li>
+</ul>
+<h3>插圖和範例圖</h3>
+<ul>
+<li>視窗裡的插圖、設計稿裡的範例作品<b>先用 Muse 畫</b>，用懶人包自己的 <code>kit draw</code> 就可以；Muse 不行再用 Gemini。不用色塊代替。</li>
+<li>畫好縮小成 <code>.webp</code>，放進 <code>docs/設計稿/素材/圖/</code>（插圖 512px，範例作品長邊 800px）；視窗要用的再複製一份到 <code>tools/ui/</code>。</li>
+<li>插圖風格要一致。描述這樣寫：</li>
+<li>開頭：「扁平插畫風格，柔和的珊瑚橘、奶油黃和青綠色，乾淨的白色背景，」</li>
+<li>中間：要畫的東西，例如「一個可愛的小機器人拿著一把大鑰匙站在打開的門旁邊」</li>
+<li>結尾：「，簡單的形狀，沒有陰影，畫面裡不要有文字和商標，方形 1:1」</li>
+<li>插圖是白底，放在奶油色底上要加 <code>mix-blend-mode: multiply</code>，白底才會融進背景。</li>
+<li>不畫真實人物、品牌商標。Muse、Gemini、Chrome 也只寫名字，不放它們的商標。</li>
+</ul><div class='nav'><a href='index.html'>‹ 目錄</a><a href='empty.html'>1 空的狀態 ›</a></div></main><footer>AI 畫圖懶人包 設計稿</footer><script>
+function fitAll(){document.querySelectorAll('[data-w]').forEach(function(box){
+  var f=box.querySelector('iframe');var w=+box.dataset.w,h=+box.dataset.h;
+  var k=Math.min(1,box.clientWidth/w);if(box.dataset.min){k=Math.max(k,+box.dataset.min);}
+  f.style.width=w+'px';f.style.height=h+'px';f.style.transform='scale('+k+')';
+  var inner=box.querySelector('.inner');if(inner){inner.style.width=(w*k)+'px';inner.style.height=(h*k)+'px';}
+});}
+addEventListener('resize',fitAll);addEventListener('load',fitAll);fitAll();
+</script></body></html>

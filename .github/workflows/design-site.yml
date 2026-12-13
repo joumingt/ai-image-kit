@@ -1,0 +1,74 @@
+# 設計稿網站：把 docs/設計稿 的設計稿和教科書放到 GitHub Pages，用瀏覽器直接看。
+#   網址：https://joumingt.github.io/ai-image-kit/（首頁就是設計稿；教科書在 book/）
+#
+# 什麼時候更新：推到 main、而且 docs/設計稿 或 docs/art-style.md 有改的時候；也可以在 Actions 頁面手動按 Run workflow。
+# 第一次要在 repo 的 Settings → Pages → Source 選「GitHub Actions」（只要設一次）。
+#
+# 網站只放產生好的檔案（設計稿.html、板/、book/、素材/），不放 project/ 原始檔。
+# 產生的檔案要先在本機重建再 commit；這裡只檢查是不是最新的、有沒有個人資料，沒過就不發布。
+name: design-site
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "docs/設計稿/**"
+      - "docs/art-style.md"
+      - "tools/design/**"
+      - "tools/design_publish_check.py"
+      - ".github/workflows/design-site.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# 同一時間只發布一次；新的推上來就取消還在排隊的舊的，但不中斷正在發布的
+concurrency:
+  group: design-site
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: 產生的檔案是最新的（不是的話：在本機跑 build_viewer.py 和 build_book.py，再 commit）
+        run: |
+          python tools/design/build_viewer.py --check
+          python tools/design/build_book.py --check
+
+      - name: 公開前把關（不能有 Email、電話、使用者資料夾的路徑）
+        run: python tools/design_publish_check.py
+
+      - name: 組網站
+        run: |
+          src="docs/設計稿"
+          mkdir -p _site
+          cp "$src/設計稿.html" _site/
+          cp "$src/設計稿.html" _site/index.html
+          cp -r "$src/板" "$src/book" "$src/素材" _site/
+          touch _site/.nojekyll
+          find _site -type f | sort
+
+      - uses: actions/configure-pages@v5
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
