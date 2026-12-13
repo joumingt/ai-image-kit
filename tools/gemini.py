@@ -21,8 +21,8 @@ import tempfile
 import time
 from pathlib import Path
 
-from chrome_login import (LoginError, account_order, accounts, login_hint, looks_like_limit, mark_ok, mark_spent,
-                          read_cookies)
+from chrome_login import (LoginError, account_order, accounts, fetch_with_chrome, login_hint, looks_like_limit, mark_ok,
+                          mark_spent, read_cookies)
 
 ROOT = Path(__file__).resolve().parent.parent
 IMG = ROOT / "img"
@@ -53,6 +53,26 @@ async def open_client(account: int):
     except AuthError:
         return None, f"登入過期了：{login_hint(account)}"
     return client, None
+
+
+EXT = {"image/png": ".png", "image/jpeg": ".jpg", "image/webp": ".webp"}
+
+
+async def save_image(image, account: int) -> str:
+    """存圖：先照 gemini-webapi 的做法下載；被 Google 拒絕（403）就改用這個帳號的專用 Chrome 去拿（先要大圖）"""
+    stem = f"gemini-{time.strftime('%Y%m%d-%H%M%S')}"
+    url = image.url
+    try:
+        return await image.save(path=str(IMG), filename=stem + ".png", full_size=True)
+    except Exception:  # noqa: BLE001  2026-12 起直接下載會被拒，改走下面
+        pass
+    for candidate in (url if "=s" in url.rsplit("/", 1)[-1] else url + "=s2048-rj", url):
+        status, mime, data = await asyncio.to_thread(fetch_with_chrome, candidate, account, "https://gemini.google.com/")
+        if status == 200 and mime.startswith("image/") and data:
+            path = IMG / (stem + EXT.get(mime, ".png"))
+            path.write_bytes(data)
+            return str(path)
+    raise RuntimeError("圖畫好了，但下載不下來")
 
 
 async def check() -> int:
@@ -106,8 +126,11 @@ async def draw(prompt: str) -> int:
                     print("可能是描述被拒絕，先換下一個帳號試試")
                 continue
             IMG.mkdir(exist_ok=True)
-            name = f"gemini-{time.strftime('%Y%m%d-%H%M%S')}.png"
-            saved = await resp.images[0].save(path=str(IMG), filename=name, full_size=True)
+            try:
+                saved = await save_image(resp.images[0], n)
+            except Exception as e:  # noqa: BLE001
+                print(f"{label(n)}：{e}，換下一個帳號")
+                continue
             mark_ok(SERVICE, n)
             print(f"\n畫好了：\n  {saved}")
             return 0

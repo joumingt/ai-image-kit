@@ -10,6 +10,8 @@
 （kit.ps1 login 2 開第 2 個）。每個身分裡登入一組 Muse 和 Google 帳號；畫圖時照順序試，額度用完就換下一個。
 今天額度用完的帳號記在 .ai-chrome-state.json（只有帳號編號和日期，沒有登入資料），排到最後面，隔天自動恢復。
 """
+import base64
+import contextlib
 import datetime
 import json
 import os
@@ -103,8 +105,9 @@ def login_hint(account: int = 1) -> str:
     return f"請跟 AI 說「幫我重新登入」（或執行 {cmd}），在新的 Chrome 視窗裡登入，登入好關掉視窗"
 
 
-def read_cookies(url: str, keep, account: int = 1) -> dict:
-    """用第 account 個帳號的身分開 url 一次（讓會過期的 cookie 更新），回傳 keep(domain) 為真的 cookie：{名稱: 值}"""
+@contextlib.contextmanager
+def _debug_chrome(account: int, url: str):
+    """在背景開第 account 個帳號的專用 Chrome（看不到視窗），回傳 DevTools 的 port；離開時關掉"""
     chrome = find_chrome()
     folder = profile(account)
     if not folder.is_dir():
@@ -129,28 +132,104 @@ def read_cookies(url: str, keep, account: int = 1) -> dict:
                 raise LoginError("Chrome 開不起來：請關掉所有專用身分的視窗再試一次")
             time.sleep(0.2)
         port = port_file.read_text().splitlines()[0].strip()
-        with urllib.request.urlopen(f"http://127.0.0.1:{port}/json/version", timeout=10) as res:
-            ws_url = json.load(res)["webSocketDebuggerUrl"]
-        time.sleep(5)  # 等網頁載入，讓 Chrome 照平常的方式更新 cookie
-        ws = websocket.create_connection(ws_url, timeout=30, suppress_origin=True)
-        try:
-            ws.send(json.dumps({"id": 1, "method": "Storage.getCookies"}))
-            while True:
-                msg = json.loads(ws.recv())
-                if msg.get("id") == 1:
-                    break
-            cookies = msg.get("result", {}).get("cookies", [])
-            ws.send(json.dumps({"id": 2, "method": "Browser.close"}))
-        finally:
-            ws.close()
-        now = time.time()
-        return {
-            c["name"]: c["value"]
-            for c in cookies
-            if keep(c["domain"]) and not (c.get("expires", -1) > 0 and c["expires"] < now)
-        }
+        yield port
+        _close_browser(port)
     finally:
         try:
             proc.wait(timeout=10)
         except subprocess.TimeoutExpired:
             proc.kill()
+
+
+def _close_browser(port: str) -> None:
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/json/version", timeout=10) as res:
+            ws = websocket.create_connection(json.load(res)["webSocketDebuggerUrl"], timeout=10, suppress_origin=True)
+        ws.send(json.dumps({"id": 1, "method": "Browser.close"}))
+        ws.close()
+    except Exception:  # noqa: BLE001  已經關了也沒關係
+        pass
+
+
+class _Session:
+    """一個分頁的 DevTools 連線：送指令、等回覆，順便把途中的事件交給 on_event"""
+
+    def __init__(self, ws_url: str):
+        self.ws = websocket.create_connection(ws_url, timeout=60, suppress_origin=True)
+        self.next_id = 0
+
+    def call(self, method: str, params: dict | None = None, on_event=None) -> dict:
+        self.next_id += 1
+        self.ws.send(json.dumps({"id": self.next_id, "method": method, "params": params or {}}))
+        while True:
+            msg = json.loads(self.ws.recv())
+            if msg.get("id") == self.next_id:
+                return msg.get("result", {})
+            if on_event and "method" in msg:
+                on_event(msg["method"], msg.get("params", {}))
+
+    def wait(self, until, timeout: float = 60) -> None:
+        """一直讀事件，直到 until(method, params) 為真"""
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            msg = json.loads(self.ws.recv())
+            if "method" in msg and until(msg["method"], msg.get("params", {})):
+                return
+        raise TimeoutError
+
+    def close(self) -> None:
+        self.ws.close()
+
+
+def read_cookies(url: str, keep, account: int = 1) -> dict:
+    """用第 account 個帳號的身分開 url 一次（讓會過期的 cookie 更新），回傳 keep(domain) 為真的 cookie：{名稱: 值}"""
+    with _debug_chrome(account, url) as port:
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/json/version", timeout=10) as res:
+            ws_url = json.load(res)["webSocketDebuggerUrl"]
+        time.sleep(5)  # 等網頁載入，讓 Chrome 照平常的方式更新 cookie
+        session = _Session(ws_url)
+        try:
+            cookies = session.call("Storage.getCookies").get("cookies", [])
+        finally:
+            session.close()
+    now = time.time()
+    return {
+        c["name"]: c["value"]
+        for c in cookies
+        if keep(c["domain"]) and not (c.get("expires", -1) > 0 and c["expires"] < now)
+    }
+
+
+def fetch_with_chrome(url: str, account: int = 1, referer: str | None = None) -> tuple[int, str, bytes]:
+    """用第 account 個帳號的專用 Chrome 打開網址、取回內容：(狀態碼, 類型, 內容)。
+    有些網址（例如 Gemini 畫好的圖）只有瀏覽器自己去拿才給，別的程式直接下載會被拒（403）。"""
+    with _debug_chrome(account, "about:blank") as port:
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/json/list", timeout=10) as res:
+            page = next(t for t in json.load(res) if t.get("type") == "page")
+        session = _Session(page["webSocketDebuggerUrl"])
+        try:
+            state = {"req": None, "status": 0, "mime": "", "done": False}
+
+            def on_event(method, params):
+                if method == "Network.requestWillBeSent" and params.get("type") == "Document" and state["req"] is None:
+                    state["req"] = params["requestId"]
+                elif method == "Network.responseReceived" and params.get("requestId") == state["req"]:
+                    state["status"] = params["response"]["status"]
+                    state["mime"] = params["response"].get("mimeType", "")
+                elif method in ("Network.loadingFinished", "Network.loadingFailed") and params.get("requestId") == state["req"]:
+                    state["done"] = True
+                return state["done"]
+
+            session.call("Network.enable")
+            if referer:
+                session.call("Network.setExtraHTTPHeaders", {"headers": {"Referer": referer}})
+            session.call("Page.navigate", {"url": url}, on_event=on_event)
+            if not state["done"]:
+                session.wait(on_event, timeout=60)
+            if not state["req"] or state["status"] != 200:
+                return state["status"], state["mime"], b""
+            body = session.call("Network.getResponseBody", {"requestId": state["req"]})
+            data = base64.b64decode(body["body"]) if body.get("base64Encoded") else (body.get("body") or "").encode()
+            return state["status"], state["mime"], data
+        finally:
+            session.close()

@@ -136,7 +136,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/kit.ps1 gemini "一隻
 |---|---|---|
 | 額度 | 用 token（邀請碼送的） | 每天有免費額度 |
 | 速度 | 一張大約 40 秒 | 一張大約 20 到 60 秒 |
-| 圖檔 | `.webp` | `.png` |
+| 圖檔 | `.webp` | `.jpg`（2048×2048） |
 
 一個額度用完，就換另一個。跟 AI 說「Muse 不行就改用 Gemini」，它會自己換。
 

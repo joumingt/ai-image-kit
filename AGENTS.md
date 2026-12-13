@@ -77,4 +77,4 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/kit.ps1 <指令> [參�
 
 - 不要修改 `tools/` 裡的程式，除非使用者明確要你改。
 - 不要刪除 `img/` 裡的圖，除非使用者明確要你刪。
-- 圖是 `.webp`，使用者要放進舊版 PowerPoint 時，幫他轉成 `.png`。
+- Muse 的圖是 `.webp`，使用者要放進舊版 PowerPoint 時，幫他轉成 `.png`（Gemini 的是 `.jpg`，不用轉）。
