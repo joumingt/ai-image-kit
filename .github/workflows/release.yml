@@ -5,6 +5,7 @@
 #   1. 改 VERSION（例如 1.1.1），commit
 #   2. git tag v1.1.1 && git push origin main v1.1.1
 # VERSION 跟 tag 不一樣時，這裡會失敗、不發版。
+# 發版說明：上一個 tag 到這個 tag 之間、有改到 zip 內容的 commit 標題（直接在 main 上 commit，不靠 PR；「發版」開頭的不列）。
 name: release
 
 on:
@@ -19,6 +20,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # 要看得到上一個 tag，才寫得出這一版改了什麼
 
       - name: VERSION 要跟 tag 一樣
         run: |
@@ -38,9 +41,25 @@ jobs:
           cat ai-image-kit.zip.sha256
           unzip -l ai-image-kit.zip
 
+      - name: 這一版改了什麼
+        run: |
+          prev="$(git describe --tags --abbrev=0 "$GITHUB_REF_NAME^" 2>/dev/null || true)"
+          changes="$(git log --no-merges --invert-grep --grep='^發版' --format='- %s' "${prev:+$prev..}$GITHUB_REF_NAME" \
+            -- . ':!docs' ':!tests' ':!.github' ':!tools/design' ':!tools/design_publish_check.py')"
+          [ -n "$changes" ] || changes="- 小修正"
+          {
+            echo "## 這一版改了什麼"
+            echo
+            echo "$changes"
+            echo
+            echo "已經裝好的懶人包會自己更新（每天看一次），不用另外下載。第一次用：下載 ai-image-kit.zip，照 README 做。"
+            if [ -n "$prev" ]; then echo; echo "完整的變更：https://github.com/$GITHUB_REPOSITORY/compare/$prev...$GITHUB_REF_NAME"; fi
+          } > dist/notes.md
+          cat dist/notes.md
+
       - name: 發到 Releases
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "$GITHUB_REF_NAME" dist/ai-image-kit.zip dist/ai-image-kit.zip.sha256 \
-            --title "$GITHUB_REF_NAME" --generate-notes --verify-tag
+            --title "$GITHUB_REF_NAME" --notes-file dist/notes.md --verify-tag
