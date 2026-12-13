@@ -1,0 +1,46 @@
+# 發版：推一個 v 開頭的 tag（例如 v1.1.0）就自動打包 ai-image-kit.zip 和它的 SHA-256，發到 Releases。
+# 使用者的懶人包每天會看一次 releases/latest，有新版就下載、比對 SHA-256、試跑過才換（tools/updater.py 的 Kit）。
+#
+# 發版步驟：
+#   1. 改 VERSION（例如 1.1.1），commit
+#   2. git tag v1.1.1 && git push origin main v1.1.1
+# VERSION 跟 tag 不一樣時，這裡會失敗、不發版。
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: VERSION 要跟 tag 一樣
+        run: |
+          want="${GITHUB_REF_NAME#v}"
+          have="$(tr -d '[:space:]' < VERSION)"
+          if [ "$have" != "$want" ]; then
+            echo "::error::VERSION 是 $have，tag 是 $GITHUB_REF_NAME，請先改 VERSION 再打 tag"
+            exit 1
+          fi
+
+      - name: 打包（解壓縮後直接看到 README.md，跟以前的 zip 一樣）
+        run: |
+          mkdir -p dist
+          git archive --format=zip -o dist/ai-image-kit.zip HEAD
+          cd dist
+          sha256sum ai-image-kit.zip > ai-image-kit.zip.sha256
+          cat ai-image-kit.zip.sha256
+          unzip -l ai-image-kit.zip
+
+      - name: 發到 Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/ai-image-kit.zip dist/ai-image-kit.zip.sha256 \
+            --title "$GITHUB_REF_NAME" --generate-notes --verify-tag

@@ -1,0 +1,251 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<title>首頁：畫圖、最近的作品、帳號</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+  :root {
+    --bg: #FBF8F3;          /* 視窗底色：暖白 */
+    --surface: #FFFFFF;     /* 卡片 */
+    --line: #E8E1D7;        /* 分隔線、外框 */
+    --ink: #2B2620;         /* 主要文字 */
+    --ink-soft: #6E6359;    /* 次要文字 */
+    --brand: #C4502C;       /* 主要按鈕（白字對比 4.6:1） */
+    --brand-hover: #A9431F;
+    --brand-soft: #FCEAE3;
+    --teal: #1E7770;        /* 次要強調、連結 */
+    --teal-soft: #E2F2EF;
+    --ok: #2E9A58;          /* 剩 40% 以上 */
+    --warn: #D69A00;        /* 剩 15～40% */
+    --bad: #CF4242;         /* 剩 15% 以下、用完 */
+    --off: #BDB4AA;         /* 看不到、停用 */
+    --radius: 16px;
+    --shadow: 0 1px 2px rgba(60, 40, 20, .06), 0 4px 16px rgba(60, 40, 20, .06);
+    --font: "Microsoft JhengHei UI", "Microsoft JhengHei", "Noto Sans TC", "PingFang TC", sans-serif;
+  }
+  * { box-sizing: border-box; }
+
+
+  /* ---------- 視窗外框（Chrome App 模式：只有標題列，沒有網址列） ---------- */
+  .window { width: 1100px; height: 720px; background: var(--bg); border-radius: 10px; overflow: hidden;
+            box-shadow: 0 12px 40px rgba(40, 25, 10, .18); display: flex; flex-direction: column; position: relative;
+            font-size: 17px; line-height: 1.6; }
+  .titlebar { height: 32px; background: #F1ECE4; display: flex; align-items: center; padding: 0 12px; gap: 8px;
+              font-size: 13px; color: #5B5148; flex: none; }
+  .titlebar img { width: 16px; height: 16px; border-radius: 4px; }
+  .titlebar .ctl { margin-left: auto; letter-spacing: 18px; color: #8A7F74; }
+
+  .appbar { height: 64px; display: flex; align-items: center; padding: 0 28px; gap: 28px; flex: none;
+            border-bottom: 1px solid var(--line); background: var(--surface); }
+  .logo { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 22px; }
+  .logo img { width: 36px; height: 36px; border-radius: 9px; }
+  .tabs { display: flex; gap: 6px; background: #F4EFE8; padding: 4px; border-radius: 12px; }
+  .tab { padding: 6px 22px; border-radius: 9px; font-size: 17px; color: var(--ink-soft); }
+  .tab.on { background: #fff; color: var(--ink); font-weight: 700; box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+  .appbar .right { margin-left: auto; font-size: 14px; color: var(--ink-soft); display: flex; align-items: center; gap: 8px; }
+
+  .body { flex: 1; display: grid; grid-template-columns: 1fr 340px; gap: 24px; padding: 24px 28px; min-height: 0; }
+  .body.single { grid-template-columns: 1fr; }
+  .col { display: flex; flex-direction: column; gap: 20px; min-height: 0; }
+
+  .card { background: var(--surface); border-radius: var(--radius); box-shadow: var(--shadow); padding: 22px 24px; }
+  .card h3 { margin: 0 0 12px; font-size: 20px; }
+  .muted { color: var(--ink-soft); }
+  .small { font-size: 14px; }
+
+  textarea, .input { width: 100%; border: 2px solid var(--line); border-radius: 12px; padding: 12px 14px; font: inherit;
+                     font-size: 18px; color: var(--ink); background: #FFFDFB; resize: none; }
+  textarea::placeholder { color: #A99E93; }
+  .row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+  .label { font-size: 15px; color: var(--ink-soft); min-width: 64px; }
+  .chip { border: 2px solid var(--line); border-radius: 999px; padding: 5px 16px; font-size: 16px; background: #fff; }
+  .chip.on { border-color: var(--teal); background: var(--teal-soft); color: var(--teal); font-weight: 700; }
+  .select { border: 2px solid var(--line); border-radius: 10px; padding: 5px 14px; font-size: 16px; background: #fff; }
+  .select::after { content: " ▾"; color: var(--ink-soft); }
+
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 48px; padding: 0 24px;
+         border-radius: 12px; font-size: 18px; font-weight: 700; border: 2px solid var(--line); background: #fff; color: var(--ink);
+         white-space: nowrap; flex-shrink: 0; } /* 按鈕字不換行、不被擠扁 */
+  .btn.primary { background: var(--brand); border-color: var(--brand); color: #fff; }
+  .btn.big { min-height: 56px; font-size: 20px; padding: 0 36px; }
+  .btn.ghost { border-color: transparent; background: transparent; color: var(--teal); }
+  .btn.danger { background: var(--bad); border-color: var(--bad); color: #fff; }
+  .btn.dashed { border-style: dashed; color: var(--teal); background: transparent; width: 100%; }
+  .btn[disabled] { opacity: .45; }
+  .hint { font-size: 14px; color: var(--ink-soft); display: flex; gap: 6px; align-items: center; }
+
+  /* ---------- 帳號卡片 ---------- */
+  .acct { background: var(--surface); border-radius: var(--radius); box-shadow: var(--shadow); padding: 16px 18px; }
+  .acct-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+  .acct-name { font-weight: 700; font-size: 18px; }
+  .acct-head .more { margin-left: auto; font-size: 22px; color: var(--ink-soft); line-height: 1; padding: 0 4px; }
+  .svc { margin-top: 8px; }
+  .svc-top { display: flex; align-items: baseline; gap: 8px; font-size: 15px; }
+  .svc-name { font-weight: 700; min-width: 58px; }
+  .plan { font-size: 12px; color: var(--ink-soft); border: 1px solid var(--line); border-radius: 6px; padding: 0 6px; }
+  .svc-word { margin-left: auto; font-weight: 700; font-size: 15px; }
+  .bar { height: 10px; border-radius: 999px; background: #EFE9E1; overflow: hidden; margin: 5px 0 2px; }
+  .bar > i { display: block; height: 100%; border-radius: 999px; }
+  .g > i { background: var(--ok); } .y > i { background: var(--warn); } .r > i { background: var(--bad); } .n > i { background: var(--off); }
+  /* 狀態字用深一點的綠、黃（白底對比 4.5 以上）；長條才用 --ok、--warn */
+  .word-g { color: #23804A; } .word-y { color: #8A6200; } .word-r { color: var(--bad); } .word-n { color: var(--ink-soft); }
+  .svc-foot { font-size: 13px; color: var(--ink-soft); }
+  .acct.off { opacity: .55; }
+  .tag { font-size: 12px; border-radius: 6px; padding: 1px 8px; background: #F1ECE5; color: var(--ink-soft); }
+  .tag.warn { background: #FFF3D6; color: #8A6200; }
+
+  .menu { position: absolute; background: #fff; border-radius: 12px; box-shadow: 0 8px 30px rgba(0,0,0,.16); padding: 6px; width: 200px; }
+  .menu div { padding: 10px 14px; border-radius: 8px; font-size: 16px; }
+  .menu div:hover, .menu .hl { background: #F6F1EA; }
+  .menu .del { color: var(--bad); }
+
+  /* ---------- 作品 ---------- */
+  .works { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+  .works.fill { flex: 1; min-height: 0; }
+  .works.fill .thumb { aspect-ratio: auto; height: 100%; min-height: 80px; }
+  .thumb { aspect-ratio: 4 / 3; border-radius: 12px; position: relative; overflow: hidden; }
+  .thumb img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+  .thumb span { position: absolute; left: 8px; bottom: 6px; font-size: 12px; color: #fff; text-shadow: 0 1px 3px rgba(0,0,0,.5); }
+  .thumb.vid::after { content: "▶"; position: absolute; inset: 0; display: grid; place-items: center; font-size: 30px; color: rgba(255,255,255,.92); }
+
+  /* ---------- 置中的大畫面（空狀態、錯誤、步驟） ---------- */
+  .center { display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; gap: 14px; height: 100%; }
+  .center img { width: 210px; height: 210px; object-fit: contain; mix-blend-mode: multiply; } /* 插圖是白底，multiply 讓白底融進奶油色背景 */
+  .center h2 { margin: 0; font-size: 28px; }
+  .center p { margin: 0; color: var(--ink-soft); font-size: 18px; max-width: 560px; }
+
+  .steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; margin: 8px 0 4px; }
+  .step { background: var(--surface); border-radius: var(--radius); box-shadow: var(--shadow); padding: 22px; position: relative; }
+  .step .num { width: 44px; height: 44px; border-radius: 50%; background: var(--teal); color: #fff; font-weight: 700;
+               font-size: 22px; display: grid; place-items: center; margin-bottom: 10px; }
+  .step.done .num { background: var(--ok); }
+  .step h4 { margin: 0 0 6px; font-size: 20px; }
+  .step p { margin: 0; font-size: 15px; color: var(--ink-soft); }
+  .step .opt { position: absolute; top: 22px; right: 20px; }
+  .waitbar { display: flex; align-items: center; gap: 14px; background: var(--teal-soft); color: var(--teal);
+             border-radius: 14px; padding: 14px 20px; font-size: 18px; font-weight: 700; }
+  .spin { width: 22px; height: 22px; border-radius: 50%; border: 3px solid rgba(30,119,112,.25); border-top-color: var(--teal); flex: none; }
+
+  .progress { height: 10px; border-radius: 999px; background: #EFE9E1; overflow: hidden; }
+  .progress > i { display: block; height: 100%; width: 38%; border-radius: 999px; background: var(--teal); margin-left: 20%; }
+  .log { font-size: 15px; color: var(--ink-soft); display: flex; flex-direction: column; gap: 4px; }
+  .log .ok { color: var(--ok); } .log .now { color: var(--ink); font-weight: 700; }
+
+  .banner { border-radius: 14px; padding: 16px 20px; display: flex; gap: 14px; align-items: flex-start; font-size: 16px; }
+  .banner.bad { background: #FDECEC; color: #8E2B2B; }
+  .banner.warn { background: #FFF5DB; color: #6E5000; }
+  .banner.info { background: var(--teal-soft); color: #165C56; }
+  .banner b { display: block; font-size: 18px; margin-bottom: 2px; }
+  .banner .icon { font-size: 26px; line-height: 1.2; }
+  .banner .act { margin-left: auto; align-self: center; }
+
+  .overlay { position: absolute; inset: 32px 0 0 0; background: rgba(43, 38, 32, .38); display: grid; place-items: center; }
+  .dialog { background: #fff; border-radius: 20px; padding: 28px 32px; width: 520px; box-shadow: 0 20px 60px rgba(0,0,0,.25); }
+  .dialog h3 { margin: 0 0 10px; font-size: 24px; }
+  .dialog p { margin: 0 0 8px; color: var(--ink-soft); }
+  .dialog .row { justify-content: flex-end; margin-top: 22px; }
+
+  .preview { flex: 1; border-radius: var(--radius); min-height: 0; display: grid; place-items: center; overflow: hidden; background: #EFE9E1; position: relative; }
+  .preview img { width: 100%; height: 100%; object-fit: contain; display: block; }
+  .preview img.fill { position: absolute; inset: 0; object-fit: cover; }
+  .check { width: 76px; height: 76px; border-radius: 50%; background: var(--ok); color: #fff; font-size: 44px; display: grid; place-items: center; }
+  .xmark { width: 76px; height: 76px; border-radius: 50%; background: var(--warn); color: #fff; font-size: 44px; display: grid; place-items: center; }
+  .result-list { text-align: left; background: #fff; border-radius: 14px; box-shadow: var(--shadow); padding: 16px 22px; min-width: 460px; font-size: 18px; }
+  .result-list div { display: flex; gap: 10px; padding: 4px 0; }
+  .viewer { background: #fff; border-radius: 20px; padding: 18px; width: 860px; box-shadow: 0 20px 60px rgba(0,0,0,.25);
+            display: flex; flex-direction: column; gap: 14px; }
+  .viewer .preview { height: 470px; flex: none; }
+  /* ---------- 稿子外框（票號、標題、說明） ---------- */
+  body { margin: 0; }
+  .sheet { width: 1140px; box-sizing: border-box; padding: 16px 20px 22px; background: #E9E4DC; font-family: var(--font); color: var(--ink); }
+  .sheet-head { display: flex; align-items: center; gap: 10px; }
+  .tkt { padding: 2px 10px; border-radius: 999px; border: 2px solid var(--ink); background: var(--brand-soft); font-size: 14px; font-weight: 700; }
+  .sheet-head h2 { margin: 0; font-size: 22px; }
+  .sheet-desc { margin: 4px 0 12px; font-size: 15px; color: var(--ink-soft); }
+  .notes { margin-top: 14px; background: #fff; border-radius: 12px; padding: 12px 20px; font-size: 15px; line-height: 1.7; color: #4A423A; }
+  .notes ul { margin: 4px 0; padding-left: 20px; }
+</style>
+</helmet>
+<div class="sheet">
+  <div class="sheet-head"><span class="tkt">#12</span><h2>首頁：畫圖、最近的作品、帳號</h2></div>
+  <p class="sheet-desc">左邊做事（寫描述 → 開始畫圖 → 最近的作品），右邊 340px 一直看得到每個帳號還剩多少。</p>
+<div class="window">
+  <div class="titlebar"><img src="/_blob/eaf55ec274b850834b21d465c0ff8e0c" alt="">AI 畫圖<span class="ctl">— ▢ ✕</span></div>
+  <div class="appbar">
+    <div class="logo"><img src="/_blob/eaf55ec274b850834b21d465c0ff8e0c" alt="">AI 畫圖</div>
+    <div class="tabs"><div class="tab on">畫圖</div><div class="tab">做影片</div></div>
+    <div class="right">剩多少：3 分鐘前更新 · 更新中…</div>
+  </div>
+  <div class="body">
+    <div class="col">
+      <div class="card">
+        <h3>想畫什麼？</h3>
+        <textarea rows="3" placeholder="例如：一隻橘貓趴在窗邊曬太陽，溫暖寫實的風格">一隻橘貓趴在窗邊曬太陽，溫暖寫實的風格</textarea>
+        <div class="row" style="margin-top:14px">
+          <span class="label">形狀</span>
+          <span class="chip on">橫的 16:9</span><span class="chip">直的 9:16</span><span class="chip">方形 1:1</span>
+        </div>
+        <div class="row" style="margin-top:10px">
+          <span class="label">用哪個</span>
+          <span class="select">自動（帳號輪流用）</span>
+          <span style="margin-left:auto"></span>
+          <button class="btn primary big">開始畫圖</button>
+        </div>
+        <div class="hint" style="margin-top:10px">ⓘ 不畫真實的人（明星、政治人物）和品牌商標，會被拒絕。</div>
+      </div>
+      <div class="card" style="flex:1; min-height:0; display:flex; flex-direction:column">
+        <div class="row" style="margin-bottom:12px"><h3 style="margin:0">最近的作品</h3><span style="margin-left:auto" class="btn ghost">打開資料夾</span></div>
+        <div class="works fill">
+          <div class="thumb"><img src="/_blob/6a9b26c73b2c48165c905f55ee79fb47" alt=""><span>今天 14:20</span></div><div class="thumb vid"><img src="/_blob/babd39d3a6a971b7b32e5de2dff3c786" alt=""><span>今天 13:05</span></div>
+          <div class="thumb"><img src="/_blob/275bf3fa665a40c45342dd3e27c3e1b9" alt=""><span>昨天</span></div><div class="thumb"><img src="/_blob/c7781ed2c2db3f02d123cc755fa71dad" alt=""><span>12/11</span></div>
+        </div>
+      </div>
+    </div>
+    <div class="col">
+      <div class="row"><h3 style="margin:0;font-size:20px">我的帳號</h3></div>
+      <div class="acct">
+        <div class="acct-head"><span class="acct-name">帳號 1（公司的）</span><span class="more">⋯</span></div>
+        <div class="svc"><div class="svc-top"><span class="svc-name">Muse</span><span class="plan">免費</span><span class="svc-word word-g">剩一半左右</span></div>
+          <div class="bar g"><i style="width:51%"></i></div><div class="svc-foot">每週恢復 · 12/17（四）</div></div>
+        <div class="svc"><div class="svc-top"><span class="svc-name">Gemini</span><span class="plan">Pro</span><span class="svc-word word-g">還很多</span></div>
+          <div class="bar g"><i style="width:80%"></i></div><div class="svc-foot">5 小時 99%、每週 80% · 12/18（五）</div></div>
+      </div>
+      <div class="acct">
+        <div class="acct-head"><span class="acct-name">帳號 2</span><span class="more">⋯</span></div>
+        <div class="svc"><div class="svc-top"><span class="svc-name">Muse</span><span class="plan">免費</span><span class="svc-word word-r">快用完了</span></div>
+          <div class="bar r"><i style="width:9%"></i></div><div class="svc-foot">每週恢復 · 12/17（四）</div></div>
+        <div class="svc"><div class="svc-top"><span class="svc-name">Gemini</span><span class="svc-word word-n">沒有登入</span></div>
+          <div class="svc-foot">只用 Muse 可以不管 · <u>登入</u></div></div>
+      </div>
+      <button class="btn dashed">＋ 新增帳號</button>
+    </div>
+  </div>
+</div>
+  <div class="notes"><ul>
+<li>版面：左邊做事（畫圖 → 作品），右邊 340px 是帳號。分頁只有「畫圖」「做影片」兩個，帳號一直在右邊看得到。</li>
+<li>一打開先顯示上次存下來的數字（<code>kit status --cached</code> 那份），右上角寫「N 分鐘前更新 · 更新中…」，背景一個帳號一個帳號重新讀，讀完的卡片馬上換數字。</li>
+<li>「形狀」就是比例：送出時把「橫式 16:9」這類字加進描述。沒寫到文字的話，自動加「畫面裡不要有文字和商標」（跟 AGENTS.md 一樣），不用顯示給使用者看。</li>
+<li>「用哪個」：自動（預設，帳號輪流用，跟 <code>kit draw</code> 一樣先 Muse）／Muse／Gemini。
+自動的時候，Muse 每個帳號都沒畫出來，就自己改用 Gemini 再畫一次（AGENTS.md 叫 AI 做的事），log 寫「Muse 都沒有畫出來，改用 Gemini 試試…」。
+Gemini 每個帳號都沒登入就不換。</li>
+<li>描述框按 Enter 是換行（打中文選字也要按 Enter），Ctrl+Enter 才是開始畫圖。</li>
+<li>「最近的作品」：img 資料夾裡最新的圖和影片，4 個以內排一列、5～8 個排兩列。點一下放大（第 17 張）。縮圖的字是「今天 14:20」「昨天」「12/11」。</li>
+<li>帳號卡片的條：<b>越滿代表剩越多</b>。顏色和字跟 status.py 的 remaining_words 一樣：≥70 還很多、≥40 剩一半左右（綠）、≥15 剩不多（黃）、&gt;0 快用完了（紅）、0 用完了（紅，條是空的）。Gemini 有兩個時段，條用剩比較少的那個，下面小字寫兩個。</li>
+<li>只有一個帳號時，卡片標題寫「我的帳號」就好，不寫「帳號 1」。</li>
+<li>視窗預設 1100×720，最小 960×640。變窄時左邊的列可以換行，但不要出現左右捲軸；變高時「最近的作品」跟著變高。</li>
+<li>帳號只用編號和使用者取的名字分，不顯示 Email 或帳號 ID（截圖分享出去也不會洩漏）。</li>
+</ul></div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1140,"height":1252}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

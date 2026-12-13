@@ -1,0 +1,239 @@
+<!doctype html><html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width'>
+<style>
+  :root {
+    --bg: #FBF8F3;          /* 視窗底色：暖白 */
+    --surface: #FFFFFF;     /* 卡片 */
+    --line: #E8E1D7;        /* 分隔線、外框 */
+    --ink: #2B2620;         /* 主要文字 */
+    --ink-soft: #6E6359;    /* 次要文字 */
+    --brand: #C4502C;       /* 主要按鈕（白字對比 4.6:1） */
+    --brand-hover: #A9431F;
+    --brand-soft: #FCEAE3;
+    --teal: #1E7770;        /* 次要強調、連結 */
+    --teal-soft: #E2F2EF;
+    --ok: #2E9A58;          /* 剩 40% 以上 */
+    --warn: #D69A00;        /* 剩 15～40% */
+    --bad: #CF4242;         /* 剩 15% 以下、用完 */
+    --off: #BDB4AA;         /* 看不到、停用 */
+    --radius: 16px;
+    --shadow: 0 1px 2px rgba(60, 40, 20, .06), 0 4px 16px rgba(60, 40, 20, .06);
+    --font: "Microsoft JhengHei UI", "Microsoft JhengHei", "Noto Sans TC", "PingFang TC", sans-serif;
+  }
+  * { box-sizing: border-box; }
+
+
+  /* ---------- 視窗外框（Chrome App 模式：只有標題列，沒有網址列） ---------- */
+  .window { width: 1100px; height: 720px; background: var(--bg); border-radius: 10px; overflow: hidden;
+            box-shadow: 0 12px 40px rgba(40, 25, 10, .18); display: flex; flex-direction: column; position: relative;
+            font-size: 17px; line-height: 1.6; }
+  .titlebar { height: 32px; background: #F1ECE4; display: flex; align-items: center; padding: 0 12px; gap: 8px;
+              font-size: 13px; color: #5B5148; flex: none; }
+  .titlebar img { width: 16px; height: 16px; border-radius: 4px; }
+  .titlebar .ctl { margin-left: auto; letter-spacing: 18px; color: #8A7F74; }
+
+  .appbar { height: 64px; display: flex; align-items: center; padding: 0 28px; gap: 28px; flex: none;
+            border-bottom: 1px solid var(--line); background: var(--surface); }
+  .logo { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 22px; }
+  .logo img { width: 36px; height: 36px; border-radius: 9px; }
+  .tabs { display: flex; gap: 6px; background: #F4EFE8; padding: 4px; border-radius: 12px; }
+  .tab { padding: 6px 22px; border-radius: 9px; font-size: 17px; color: var(--ink-soft); }
+  .tab.on { background: #fff; color: var(--ink); font-weight: 700; box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+  .appbar .right { margin-left: auto; font-size: 14px; color: var(--ink-soft); display: flex; align-items: center; gap: 8px; }
+
+  .body { flex: 1; display: grid; grid-template-columns: 1fr 340px; gap: 24px; padding: 24px 28px; min-height: 0; }
+  .body.single { grid-template-columns: 1fr; }
+  .col { display: flex; flex-direction: column; gap: 20px; min-height: 0; }
+
+  .card { background: var(--surface); border-radius: var(--radius); box-shadow: var(--shadow); padding: 22px 24px; }
+  .card h3 { margin: 0 0 12px; font-size: 20px; }
+  .muted { color: var(--ink-soft); }
+  .small { font-size: 14px; }
+
+  textarea, .input { width: 100%; border: 2px solid var(--line); border-radius: 12px; padding: 12px 14px; font: inherit;
+                     font-size: 18px; color: var(--ink); background: #FFFDFB; resize: none; }
+  textarea::placeholder { color: #A99E93; }
+  .row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+  .label { font-size: 15px; color: var(--ink-soft); min-width: 64px; }
+  .chip { border: 2px solid var(--line); border-radius: 999px; padding: 5px 16px; font-size: 16px; background: #fff; }
+  .chip.on { border-color: var(--teal); background: var(--teal-soft); color: var(--teal); font-weight: 700; }
+  .select { border: 2px solid var(--line); border-radius: 10px; padding: 5px 14px; font-size: 16px; background: #fff; }
+  .select::after { content: " ▾"; color: var(--ink-soft); }
+
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 48px; padding: 0 24px;
+         border-radius: 12px; font-size: 18px; font-weight: 700; border: 2px solid var(--line); background: #fff; color: var(--ink);
+         white-space: nowrap; flex-shrink: 0; } /* 按鈕字不換行、不被擠扁 */
+  .btn.primary { background: var(--brand); border-color: var(--brand); color: #fff; }
+  .btn.big { min-height: 56px; font-size: 20px; padding: 0 36px; }
+  .btn.ghost { border-color: transparent; background: transparent; color: var(--teal); }
+  .btn.danger { background: var(--bad); border-color: var(--bad); color: #fff; }
+  .btn.dashed { border-style: dashed; color: var(--teal); background: transparent; width: 100%; }
+  .btn[disabled] { opacity: .45; }
+  .hint { font-size: 14px; color: var(--ink-soft); display: flex; gap: 6px; align-items: center; }
+
+  /* ---------- 帳號卡片 ---------- */
+  .acct { background: var(--surface); border-radius: var(--radius); box-shadow: var(--shadow); padding: 16px 18px; }
+  .acct-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+  .acct-name { font-weight: 700; font-size: 18px; }
+  .acct-head .more { margin-left: auto; font-size: 22px; color: var(--ink-soft); line-height: 1; padding: 0 4px; }
+  .svc { margin-top: 8px; }
+  .svc-top { display: flex; align-items: baseline; gap: 8px; font-size: 15px; }
+  .svc-name { font-weight: 700; min-width: 58px; }
+  .plan { font-size: 12px; color: var(--ink-soft); border: 1px solid var(--line); border-radius: 6px; padding: 0 6px; }
+  .svc-word { margin-left: auto; font-weight: 700; font-size: 15px; }
+  .bar { height: 10px; border-radius: 999px; background: #EFE9E1; overflow: hidden; margin: 5px 0 2px; }
+  .bar > i { display: block; height: 100%; border-radius: 999px; }
+  .g > i { background: var(--ok); } .y > i { background: var(--warn); } .r > i { background: var(--bad); } .n > i { background: var(--off); }
+  /* 狀態字用深一點的綠、黃（白底對比 4.5 以上）；長條才用 --ok、--warn */
+  .word-g { color: #23804A; } .word-y { color: #8A6200; } .word-r { color: var(--bad); } .word-n { color: var(--ink-soft); }
+  .svc-foot { font-size: 13px; color: var(--ink-soft); }
+  .acct.off { opacity: .55; }
+  .tag { font-size: 12px; border-radius: 6px; padding: 1px 8px; background: #F1ECE5; color: var(--ink-soft); }
+  .tag.warn { background: #FFF3D6; color: #8A6200; }
+
+  .menu { position: absolute; background: #fff; border-radius: 12px; box-shadow: 0 8px 30px rgba(0,0,0,.16); padding: 6px; width: 200px; }
+  .menu div { padding: 10px 14px; border-radius: 8px; font-size: 16px; }
+  .menu div:hover, .menu .hl { background: #F6F1EA; }
+  .menu .del { color: var(--bad); }
+
+  /* ---------- 作品 ---------- */
+  .works { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+  .works.fill { flex: 1; min-height: 0; }
+  .works.fill .thumb { aspect-ratio: auto; height: 100%; min-height: 80px; }
+  .thumb { aspect-ratio: 4 / 3; border-radius: 12px; position: relative; overflow: hidden; }
+  .thumb img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+  .thumb span { position: absolute; left: 8px; bottom: 6px; font-size: 12px; color: #fff; text-shadow: 0 1px 3px rgba(0,0,0,.5); }
+  .thumb.vid::after { content: "▶"; position: absolute; inset: 0; display: grid; place-items: center; font-size: 30px; color: rgba(255,255,255,.92); }
+
+  /* ---------- 置中的大畫面（空狀態、錯誤、步驟） ---------- */
+  .center { display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; gap: 14px; height: 100%; }
+  .center img { width: 210px; height: 210px; object-fit: contain; mix-blend-mode: multiply; } /* 插圖是白底，multiply 讓白底融進奶油色背景 */
+  .center h2 { margin: 0; font-size: 28px; }
+  .center p { margin: 0; color: var(--ink-soft); font-size: 18px; max-width: 560px; }
+
+  .steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; margin: 8px 0 4px; }
+  .step { background: var(--surface); border-radius: var(--radius); box-shadow: var(--shadow); padding: 22px; position: relative; }
+  .step .num { width: 44px; height: 44px; border-radius: 50%; background: var(--teal); color: #fff; font-weight: 700;
+               font-size: 22px; display: grid; place-items: center; margin-bottom: 10px; }
+  .step.done .num { background: var(--ok); }
+  .step h4 { margin: 0 0 6px; font-size: 20px; }
+  .step p { margin: 0; font-size: 15px; color: var(--ink-soft); }
+  .step .opt { position: absolute; top: 22px; right: 20px; }
+  .waitbar { display: flex; align-items: center; gap: 14px; background: var(--teal-soft); color: var(--teal);
+             border-radius: 14px; padding: 14px 20px; font-size: 18px; font-weight: 700; }
+  .spin { width: 22px; height: 22px; border-radius: 50%; border: 3px solid rgba(30,119,112,.25); border-top-color: var(--teal); flex: none; }
+
+  .progress { height: 10px; border-radius: 999px; background: #EFE9E1; overflow: hidden; }
+  .progress > i { display: block; height: 100%; width: 38%; border-radius: 999px; background: var(--teal); margin-left: 20%; }
+  .log { font-size: 15px; color: var(--ink-soft); display: flex; flex-direction: column; gap: 4px; }
+  .log .ok { color: var(--ok); } .log .now { color: var(--ink); font-weight: 700; }
+
+  .banner { border-radius: 14px; padding: 16px 20px; display: flex; gap: 14px; align-items: flex-start; font-size: 16px; }
+  .banner.bad { background: #FDECEC; color: #8E2B2B; }
+  .banner.warn { background: #FFF5DB; color: #6E5000; }
+  .banner.info { background: var(--teal-soft); color: #165C56; }
+  .banner b { display: block; font-size: 18px; margin-bottom: 2px; }
+  .banner .icon { font-size: 26px; line-height: 1.2; }
+  .banner .act { margin-left: auto; align-self: center; }
+
+  .overlay { position: absolute; inset: 32px 0 0 0; background: rgba(43, 38, 32, .38); display: grid; place-items: center; }
+  .dialog { background: #fff; border-radius: 20px; padding: 28px 32px; width: 520px; box-shadow: 0 20px 60px rgba(0,0,0,.25); }
+  .dialog h3 { margin: 0 0 10px; font-size: 24px; }
+  .dialog p { margin: 0 0 8px; color: var(--ink-soft); }
+  .dialog .row { justify-content: flex-end; margin-top: 22px; }
+
+  .preview { flex: 1; border-radius: var(--radius); min-height: 0; display: grid; place-items: center; overflow: hidden; background: #EFE9E1; position: relative; }
+  .preview img { width: 100%; height: 100%; object-fit: contain; display: block; }
+  .preview img.fill { position: absolute; inset: 0; object-fit: cover; }
+  .check { width: 76px; height: 76px; border-radius: 50%; background: var(--ok); color: #fff; font-size: 44px; display: grid; place-items: center; }
+  .xmark { width: 76px; height: 76px; border-radius: 50%; background: var(--warn); color: #fff; font-size: 44px; display: grid; place-items: center; }
+  .result-list { text-align: left; background: #fff; border-radius: 14px; box-shadow: var(--shadow); padding: 16px 22px; min-width: 460px; font-size: 18px; }
+  .result-list div { display: flex; gap: 10px; padding: 4px 0; }
+  .viewer { background: #fff; border-radius: 20px; padding: 18px; width: 860px; box-shadow: 0 20px 60px rgba(0,0,0,.25);
+            display: flex; flex-direction: column; gap: 14px; }
+  .viewer .preview { height: 470px; flex: none; }
+  /* ---------- 稿子外框（票號、標題、說明） ---------- */
+  body { margin: 0; }
+  .sheet { width: 1140px; box-sizing: border-box; padding: 16px 20px 22px; background: #E9E4DC; font-family: var(--font); color: var(--ink); }
+  .sheet-head { display: flex; align-items: center; gap: 10px; }
+  .tkt { padding: 2px 10px; border-radius: 999px; border: 2px solid var(--ink); background: var(--brand-soft); font-size: 14px; font-weight: 700; }
+  .sheet-head h2 { margin: 0; font-size: 22px; }
+  .sheet-desc { margin: 4px 0 12px; font-size: 15px; color: var(--ink-soft); }
+  .notes { margin-top: 14px; background: #fff; border-radius: 12px; padding: 12px 20px; font-size: 15px; line-height: 1.7; color: #4A423A; }
+  .notes ul { margin: 4px 0; padding-left: 20px; }
+
+  /* ---------- #16 一次畫好幾張 ---------- */
+  .pair { display: flex; gap: 40px; align-items: flex-start; }
+  .pair > div > .cap { font-size: 16px; font-weight: 700; margin: 0 0 8px 4px; }
+  .chip.n { min-width: 64px; text-align: center; }
+  .pieces { display: flex; flex-direction: column; gap: 10px; }
+  .piece { display: flex; align-items: center; gap: 14px; background: #FFFDFB; border: 1px solid var(--line); border-radius: 12px; padding: 8px 14px; font-size: 16px; }
+  .piece .pic { width: 52px; height: 52px; border-radius: 9px; flex: none; overflow: hidden; display: grid; place-items: center; background: #F4EFE8; }
+  .piece .pic img { width: 100%; height: 100%; object-fit: cover; }
+  .piece .no { font-weight: 700; min-width: 56px; }
+  .piece .what { color: var(--ink-soft); }
+  .piece.ok .what { color: #23804A; font-weight: 700; }
+  .piece.now .what { color: var(--ink); font-weight: 700; }
+  .piece.wait { opacity: .7; }
+  .piece .ring { width: 22px; height: 22px; border-radius: 50%; border: 3px dashed #CFC6BB; }
+  .bar2 { height: 10px; border-radius: 999px; background: #EFE9E1; overflow: hidden; }
+  .bar2 > i { display: block; height: 100%; border-radius: 999px; background: var(--teal); }
+  .stage { flex: 1; display: flex; flex-direction: column; gap: 10px; min-height: 0; }
+  .strip { display: flex; gap: 10px; flex: none; }
+  .strip .thumb { width: 92px; height: 92px; aspect-ratio: auto; border: 3px solid transparent; }
+  .strip .thumb.on { border-color: var(--teal); }
+  .strip .thumb b { position: absolute; left: 6px; top: 4px; font-size: 12px; color: #fff; background: rgba(0,0,0,.45); border-radius: 6px; padding: 0 6px; }
+</style>
+</head><body style='margin:0'>
+<div class="sheet" style="width:2300px">
+  <div class="sheet-head"><span class="tkt">#16</span><h2>一次畫好幾張：畫好了、有一張沒畫出來</h2></div>
+  <p class="sheet-desc">大圖＋小圖一排；有沒畫出來的說哪幾張、為什麼，可以只補畫那幾張。</p>
+<div class="pair">
+<div><div class="cap">4 張都畫好了</div>
+<div class="window">
+  <div class="titlebar"><img src="../素材/圖/app-icon.webp" alt="">AI 畫圖<span class="ctl">— ▢ ✕</span></div>
+  <div class="appbar"><div class="logo"><img src="../素材/圖/app-icon.webp" alt="">AI 畫圖</div><div class="tabs"><div class="tab on">畫圖</div><div class="tab">做影片</div></div></div>
+  <div class="body single" style="grid-template-columns: 1fr 320px">
+    <div class="stage"><div class="preview"><img src="../素材/圖/sample-succulent-1.webp" alt=""></div><div class="strip"><div class="thumb on"><img src="../素材/圖/sample-succulent-1.webp" alt=""><b>1</b></div><div class="thumb"><img src="../素材/圖/sample-succulent-2.webp" alt=""><b>2</b></div><div class="thumb"><img src="../素材/圖/sample-succulent-3.webp" alt=""><b>3</b></div><div class="thumb"><img src="../素材/圖/sample-succulent-4.webp" alt=""><b>4</b></div></div></div>
+    <div class="col" style="justify-content:center;gap:12px">
+      <div><h2 style="margin:0;font-size:26px">4 張都畫好了！</h2><div class="muted small">帳號 1（公司的）、帳號 2 的 Muse · 用了 1 分 45 秒</div></div>
+      
+      <div class="small muted">第 1 張 · 檔名：media-generation-1-1-0-4a94.webp</div>
+      <button class="btn primary big">再畫 4 張</button>
+      <button class="btn">打開</button>
+      <button class="btn">打開資料夾</button>
+      <button class="btn">轉成 PNG</button>
+      <span class="btn ghost">改一下描述再畫</span>
+    </div>
+  </div>
+</div>
+</div>
+<div><div class="cap">有一張沒畫出來</div>
+<div class="window">
+  <div class="titlebar"><img src="../素材/圖/app-icon.webp" alt="">AI 畫圖<span class="ctl">— ▢ ✕</span></div>
+  <div class="appbar"><div class="logo"><img src="../素材/圖/app-icon.webp" alt="">AI 畫圖</div><div class="tabs"><div class="tab on">畫圖</div><div class="tab">做影片</div></div></div>
+  <div class="body single" style="grid-template-columns: 1fr 320px">
+    <div class="stage"><div class="preview"><img src="../素材/圖/sample-succulent-1.webp" alt=""></div><div class="strip"><div class="thumb on"><img src="../素材/圖/sample-succulent-1.webp" alt=""><b>1</b></div><div class="thumb"><img src="../素材/圖/sample-succulent-2.webp" alt=""><b>2</b></div><div class="thumb"><img src="../素材/圖/sample-succulent-3.webp" alt=""><b>3</b></div></div></div>
+    <div class="col" style="justify-content:center;gap:12px">
+      <div><h2 style="margin:0;font-size:26px">畫好 3 張（共 4 張）</h2><div class="muted small">帳號 1（公司的）、帳號 2 的 Muse · 用了 2 分 10 秒</div></div>
+      <div class="banner warn" style="padding:10px 14px;font-size:15px;gap:10px"><span class="icon" style="font-size:20px">⚠</span><div><b style="font-size:16px">第 4 張沒畫出來</b>每個帳號都沒有給圖：可能是描述被拒絕，或額度用完了。</div></div>
+      <div class="small muted">第 1 張 · 檔名：media-generation-1-1-0-4a94.webp</div>
+      <button class="btn primary big">補畫 1 張</button>
+      <button class="btn">打開</button>
+      <button class="btn">打開資料夾</button>
+      <button class="btn">轉成 PNG</button>
+      <div class="row" style="justify-content:center;gap:4px"><span class="btn ghost">再畫 4 張</span><span class="btn ghost">改一下描述</span></div>
+    </div>
+  </div>
+</div>
+</div>
+</div>
+  <div class="notes"><ul>
+<li>大圖下面排小圖（畫一張時就有的做法），小圖左上角寫第幾張，點小圖換大圖。「打開」「轉成 PNG」對大圖那張做。</li>
+<li>標題：全部畫好「4 張都畫好了！」；有沒畫出來的寫「畫好 3 張（共 4 張）」，上面一條黃色提示說哪幾張、為什麼（kit 印的「第 4 張沒畫出來：…」那句）。</li>
+<li>有沒畫出來的：主要按鈕是「補畫 1 張」（同一段描述 <code>--count 1</code>，補畫好的跟著排進小圖）；「再畫 4 張」「改一下描述」改成次要，排一列。</li>
+<li>多了「張數」一列，首頁「最近的作品」會矮一點：視窗最矮（640）時至少還看得到一列小圖。</li>
+<li>一張都沒畫出來：跟畫一張一樣的失敗畫面（第 16 張「沒畫出來」）。</li>
+<li>下面小字：用到的帳號（好幾個用「、」接起來）＋總共用了多久。</li>
+</ul></div>
+</div>
+</body></html>

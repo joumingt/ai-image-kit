@@ -1,0 +1,180 @@
+<!doctype html><html lang='zh-Hant'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><meta name='robots' content='noindex,nofollow'><title>0 設計原則・AI 畫圖懶人包 設計稿教科書</title><style>
+*{box-sizing:border-box}
+body{margin:0;font-family:'Microsoft JhengHei UI','Microsoft JhengHei','PingFang TC',sans-serif;color:#2B2620;background:#FBF8F3;line-height:1.7}
+a{color:#1E7770}
+.top{background:#2B2620;color:#FCEAE3;padding:8px 18px;font-size:14px;display:flex;gap:14px;align-items:center;flex-wrap:wrap}
+.top a{color:#FCEAE3;text-decoration:none}
+.hero{background:linear-gradient(120deg,#FCEAE3,#E2F2EF);padding:34px 24px;border-bottom:1px solid #E8E1D7}
+.hero h1{margin:0;font-size:clamp(26px,5vw,40px)}
+.hero p{margin:8px 0 0;max-width:760px}
+main{max-width:1180px;margin:0 auto;padding:18px}
+.toc{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px}
+.ch{display:block;border:1px solid #E8E1D7;border-radius:16px;padding:12px 14px;background:#fff;text-decoration:none;color:inherit;box-shadow:0 1px 2px rgba(60,40,20,.06),0 4px 16px rgba(60,40,20,.06)}
+.ch:hover{transform:translateY(-2px)}
+.ch b{display:block;font-size:18px}.ch i{font-style:normal;color:#6E6359;font-size:14px}
+.ch.zero{background:#FFF5DB}
+.crumb{color:#6E6359;font-size:14px;margin:4px 0 14px}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:14px}
+.card{display:block;border:1px solid #E8E1D7;border-radius:16px;background:#fff;overflow:hidden;text-decoration:none;color:inherit;box-shadow:0 1px 2px rgba(60,40,20,.06),0 4px 16px rgba(60,40,20,.06)}
+.thumb{position:relative;height:200px;overflow:hidden;background:#F1ECE4;border-bottom:1px solid #E8E1D7}
+.thumb iframe{position:absolute;left:0;top:0;border:0;transform-origin:0 0;pointer-events:none}
+.card p{margin:8px 12px 10px;font-size:15px}
+.tag{display:inline-block;padding:0 8px;border:2px solid #2B2620;border-radius:99px;background:#FCEAE3;font-size:12px;margin-right:6px;font-weight:700}
+.nav{display:flex;justify-content:space-between;gap:10px;margin:18px 0;flex-wrap:wrap}
+.nav a,.nav span{border:2px solid #E8E1D7;border-radius:99px;padding:6px 16px;background:#fff;text-decoration:none;color:inherit}
+.nav span{opacity:.35}
+.stage{border:1px solid #E8E1D7;border-radius:16px;background:#F1ECE4;overflow:auto;-webkit-overflow-scrolling:touch}
+.stage .inner{position:relative}
+.stage iframe{position:absolute;left:0;top:0;border:0;transform-origin:0 0}
+.tip{color:#6E6359;font-size:14px;margin:8px 2px}
+.doc h2{border-left:8px solid #C4502C;padding-left:10px;margin-top:34px}
+.doc h3,.doc h4{color:#1E7770}
+.doc table{border-collapse:collapse;margin:10px 0;display:block;overflow:auto}
+.doc td,.doc th{border:1px solid #E8E1D7;padding:4px 8px;vertical-align:top}
+.doc code{background:#F1ECE4;border-radius:6px;padding:0 4px;font-size:.92em}
+.doc blockquote{margin:10px 0;padding:6px 12px;border-left:5px solid #D69A00;background:#FFF5DB}
+footer{text-align:center;color:#6E6359;font-size:13px;padding:24px 10px 30px;border-top:1px dashed #E8E1D7;margin-top:30px}
+</style></head><body><div class='top'><a href='index.html'>📘 AI 畫圖懶人包 設計稿教科書</a></div><main class='doc'><div class='crumb'><a href='index.html'>目錄</a> › 0 設計原則</div><h1>0　設計原則</h1><p class='tip'>做每個畫面之前先看的規矩：給誰用、用字、顏色和樣式、插圖。後面每一章的稿子都照這些做。</p><p>「AI 畫圖」視窗（<code>tools/app.py</code>、<code>tools/ui/</code>）的畫面都照這份做。每個畫面長什麼樣子在 <code>docs/設計稿/</code>（看 <code>設計稿.html</code>）。 視窗只是輔助：主要用法還是使用者跟自己的 AI 說話，AI 照 <code>AGENTS.md</code> 跑 <code>kit</code> 指令。視窗能做的事，<code>kit</code> 指令都要能做。</p>
+<h3>給誰用</h3>
+<p>使用者多半沒有程式背景，可能是長輩，也可能用公司的電腦。所以：</p>
+<ul>
+<li>字要大：內文 17px，次要說明不小於 13px。按鈕高 48px，主要按鈕 56px。</li>
+<li>一個畫面只有一個主要按鈕（珊瑚橘色）。</li>
+<li>做不到的事不要出現。例如沒有帳號時，整個畫面只有「新增帳號」，不顯示畫圖區。</li>
+<li>出錯時寫<b>現在要做什麼</b>，並給一個按鈕，例如「把視窗關掉，再按繼續」。不要只寫「發生錯誤」。</li>
+<li>打中文要按 Enter 選字，所以描述框的 Enter 是換行，不是送出（Ctrl+Enter 才是開始畫圖）。用輸入法選字的時候畫面不重畫。</li>
+</ul>
+<h3>用字</h3>
+<ul>
+<li>寫白話，跟 <code>AGENTS.md</code> 對使用者說的話一樣。</li>
+<li>❌ 畫面上不出現這些字：cookie、token、CLI、API、profile、CDP、port、JSON、錯誤代碼。</li>
+<li>專用 Chrome 身分寫成「帳號專用的 Chrome 視窗」。</li>
+<li>額度寫成「剩多少」。</li>
+<li>剩多少的字和 <code>tools/status.py</code> 的 <code>remaining_words</code> 一樣：</li>
+</ul>
+<table><tr><th>剩下</th><th>字</th><th>顏色</th></tr><tr><td>70% 以上</td><td>還很多</td><td>綠</td></tr><tr><td>40%～70%</td><td>剩一半左右</td><td>綠</td></tr><tr><td>15%～40%</td><td>剩不多</td><td>黃</td></tr><tr><td>0～15%</td><td>快用完了</td><td>紅</td></tr><tr><td>0</td><td>用完了</td><td>紅</td></tr></table>
+<p>恢復時間用 <code>when_text</code> 的寫法：今天 16:08、明天 09:00、12/17（四）。</p>
+<ul>
+<li>帳號名字用 <code>accounts</code> 的寫法：「帳號 2（公司的）」。只有一個帳號時寫「我的帳號」。數字後面接中文時空一格（「帳號 3 登入好了」）。</li>
+<li>不顯示 Email 或帳號 ID。帳號只用編號和使用者自己取的名字來分（截圖分享出去也不會洩漏）。</li>
+</ul>
+<h3>顏色和樣式</h3>
+<p>跟每張稿子 <code>&lt;helmet&gt;</code> 裡的 <code>:root</code>、<code>tools/ui/app.css</code> 一樣。</p>
+<table><tr><th>名稱</th><th>色碼</th><th>用在哪裡</th></tr><tr><td><code>--bg</code></td><td>#FBF8F3</td><td>視窗底色（暖白）</td></tr><tr><td><code>--surface</code></td><td>#FFFFFF</td><td>卡片</td></tr><tr><td><code>--brand</code></td><td>#C4502C</td><td>主要按鈕（白字對比 4.6:1）</td></tr><tr><td><code>--teal</code></td><td>#1E7770</td><td>次要強調、連結、進度</td></tr><tr><td><code>--ok</code> / <code>--warn</code> / <code>--bad</code></td><td>#2E9A58 / #D69A00 / #CF4242</td><td>剩多少的長條</td></tr><tr><td>狀態字</td><td>#23804A / #8A6200 / <code>--bad</code></td><td>「還很多」這類字（白底對比 4.5:1 以上）</td></tr><tr><td><code>--off</code></td><td>#BDB4AA</td><td>看不到、停用</td></tr></table>
+<ul>
+<li>字型：Microsoft JhengHei UI（微軟正黑體），Windows 內建，不從網路載字型。</li>
+<li>圓角：卡片 16px，按鈕 12px。按鈕的字不換行、不被擠扁。</li>
+<li>視窗大小：預設 1100×720，最小 960×640。變窄時左邊的列可以換行，但不要出現左右捲軸；變高時「最近的作品」跟著變高。</li>
+</ul>
+<h3>版面</h3>
+<ul>
+<li>首頁：左邊做事（寫描述 → 開始畫圖 → 最近的作品），右邊 340px 一直看得到每個帳號還剩多少。上面兩個分頁：畫圖、做影片。</li>
+<li>結果畫面（畫好了、影片做好了）：左邊大圖，右邊 300px 一排按鈕。</li>
+<li>步驟、空的狀態、錯誤：整頁置中，一張插圖、一句標題、一句說明、一個主要按鈕。</li>
+<li>對話框（移除帳號、作品放大）：預設焦點放在不會出事的按鈕（「先不要」「關閉」），Esc、點旁邊暗的地方可以關掉。</li>
+</ul>
+<h3>插圖和範例圖</h3>
+<ul>
+<li>視窗裡的插圖、設計稿裡的範例作品<b>先用 Muse 畫</b>，用懶人包自己的 <code>kit draw</code> 就可以；Muse 不行再用 Gemini。不用色塊代替。</li>
+<li>畫好縮小成 <code>.webp</code>，放進 <code>docs/設計稿/素材/圖/</code>（插圖 512px，範例作品長邊 800px）；視窗要用的再複製一份到 <code>tools/ui/</code>。</li>
+<li>插圖風格要一致。描述這樣寫：</li>
+<li>開頭：「扁平插畫風格，柔和的珊瑚橘、奶油黃和青綠色，乾淨的白色背景，」</li>
+<li>中間：要畫的東西，例如「一個可愛的小機器人拿著一把大鑰匙站在打開的門旁邊」</li>
+<li>結尾：「，簡單的形狀，沒有陰影，畫面裡不要有文字和商標，方形 1:1」</li>
+<li>插圖是白底，放在奶油色底上要加 <code>mix-blend-mode: multiply</code>，白底才會融進背景。</li>
+<li>不畫真實人物、品牌商標。Muse、Gemini、Chrome 也只寫名字，不放它們的商標。</li>
+</ul>
+<h3>#12 視窗裡畫圖、做影片</h3>
+<p>視窗裡按「開始畫圖」跟 AI 下 <code>kit draw</code> 是同一套程式：挑帳號、換帳號、記用完、自動更新都一樣。視窗只是把進度畫出來。</p>
+<h3>怎麼跑</h3>
+<p>``<code> 畫面  ──POST /api/jobs/draw/start──▶  app.py  ──kit.py draw --via muse &quot;描述&quot;──▶  runner.make ▲                                      │      （AI_KIT_EVENTS=1）                 │ └──── 每 1～2 秒 GET /api/state ◀──────┘◀──── stdout 一行一個 JSON 事件 ◀────────┘ </code>``</p>
+<ul>
+<li><code>AI_KIT_EVENTS=1</code> 時，kit.py 把原本的 stdout 留給事件，其他輸出（muse-cli 的訊息）都改到 stderr：</li>
+<li><code>{&quot;say&quot;: &quot;…&quot;}</code>：runner 印給人看的話，畫面的 log。</li>
+<li><code>{&quot;step&quot;: &quot;start|ok|limit|fail|skip&quot;, &quot;account&quot;: 2, &quot;via&quot;: &quot;muse&quot;}</code>：正在用哪個帳號，帳號卡片標「畫圖中」。</li>
+<li><code>{&quot;step&quot;: &quot;failed|none|disabled|unsupported&quot;}</code>：最後為什麼沒做出來（決定失敗畫面的標題和按鈕）。</li>
+<li><code>{&quot;notice&quot;: &quot;…&quot;}</code>：自動更新的消息。</li>
+<li><code>{&quot;done&quot;: 0, &quot;files&quot;: [&quot;…&quot;]}</code>：做完了。自動更新後重跑的子程序也會送一次，以最後一個為準。</li>
+<li>事件只用 ASCII（<code>json.dumps</code> 預設），不管系統的字碼頁都不會變亂碼。</li>
+<li>stderr 另外收著（最後 80 行），失敗時「詳細訊息」顯示這些。</li>
+</ul>
+<h3>「自動」怎麼挑</h3>
+<ul>
+<li>先用第一個服務（跟 <code>kit draw</code> 一樣是 Muse），每個帳號都沒做出來，再換下一個<b>有人登入</b>的服務（AGENTS.md 叫 AI 做的事）。</li>
+<li>確定每個帳號都沒登入的服務不換過去；每個帳號都停用了也不換。</li>
+<li>指定了服務就只用那個；失敗畫面有「改用 Gemini」可以按。</li>
+</ul>
+<h3>一次只做一件事</h3>
+<ul>
+<li>畫圖和做影片排隊（同一個帳號同時送兩件，網站會互相干擾）。排隊中顯示「等做影片做完就開始」。</li>
+<li>視窗開著時 AI 照樣可以 <code>kit draw</code>：同一個帳號的專用 Chrome 有鎖，會自己排隊。</li>
+<li>做到一半把視窗關掉，app.py 等它做完才結束，檔案照樣存進 <code>img/</code>。</li>
+</ul>
+<h3>送出去的描述</h3>
+<p>照 AGENTS.md 補上使用者沒寫的（畫面上只顯示使用者自己寫的）：</p>
+<ul>
+<li>比例：選的形狀變成「橫式 16:9」「直式 9:16」「方形 1:1」；描述裡已經寫了比例（例如 3:4）就不加。影片沒有方形。</li>
+<li>沒提到文字（文字、標題、海報、招牌、logo、引號…）就加「畫面裡不要有文字和商標」。</li>
+</ul>
+<h3>作品</h3>
+<ul>
+<li>「最近的作品」是 <code>img/</code> 裡最新的 8 個（圖和影片），影片分頁只放影片。從 .webp 轉出來的 .png 不重複出現。</li>
+<li>圖檔由 app.py 的 <code>/img/&lt;檔名&gt;</code> 給：只認 <code>img/</code> 裡、副檔名是圖或影片的檔案；網址帶修改時間，可以放心快取；影片支援 Range（才能拉進度條）。</li>
+<li>轉成 PNG 在畫面裡做：Chrome 本來就看得懂 .webp，畫到 canvas 再存成 PNG 送回去，app.py 存成同名的 .png（已經有就不蓋掉）。不用另外裝東西。</li>
+</ul>
+<h3>測試怎麼做</h3>
+<ul>
+<li>把 <code>app.kit_command</code> 換成一支假的 kit（照描述裡的字決定成功、換服務、全部失敗、程式出錯），假帳號用 <code>AI_CHROME_PROFILE</code>、<code>AI_KIT_HOME</code> 指到暫存資料夾，打 API 檢查每個狀態。</li>
+<li>畫面用背景 Chrome（暫時的身分）照使用者的方式點：寫描述、開始、轉 PNG、看大圖、做影片分頁。截圖就是 <code>a_draw</code> 那張板子的圖。</li>
+<li>真的 kit 跑一次 <code>AI_KIT_EVENTS=1 kit.py draw</code>，確認 stdout 只有 JSON。</li>
+</ul>
+<h3>#16 一次畫好幾張：分給不同帳號同時畫</h3>
+<p>稿子：<code>n18_batch</code>（選張數、同時畫）、<code>n19_batch_done</code>（畫好了、有沒畫出來的）。</p>
+<h3>誰來分</h3>
+<p>由 kit 分，不是由每個專案的 AI 自己同時下好幾個指令（同一個帳號一次只能做一件事，同時下只會排隊）。</p>
+<ul>
+<li>指令：<code>kit draw --count 4 &quot;描述&quot;</code>；不同描述用 <code>--and</code> 隔開。一次最多 10 張（視窗只給 1～4）。</li>
+<li>MCP：<code>draw_image</code> 的 <code>count</code>。視窗：「張數」。三個都是同一個 <code>runner.make_many</code>。</li>
+<li>只有一張時照舊走 <code>runner.make</code>（一個帳號一個帳號試）。</li>
+</ul>
+<h3>怎麼分（runner.make_many）</h3>
+<ul>
+<li>每個帳號一次畫一張，同時畫；帳號不夠就排隊，有帳號空下來就拿下一張。</li>
+<li>挑帳號跟畫一張一樣（<code>accounts.account_groups</code>）：有剩的輪流用。用完的、沒登入的屬於「最後才試的」： 不拿來同時畫，某一張在每個可以先用的帳號都沒畫出來，才拿它們試（可能已經恢復）。</li>
+<li>一個帳號額度用完、沒登入、視窗開著：這次不再用它，它手上那張交給別的帳號。</li>
+<li>一個帳號沒給圖（例如描述被拒絕）：那一張換別的帳號畫，這個帳號照樣畫別張。每個帳號都試過了還是沒有，就放棄那一張，說清楚原因。</li>
+<li>每張畫在自己的暫存資料夾（<code>img/.drawing-…</code>），畫好才搬進 <code>img</code>：同時畫的時候，用「畫之前、畫之後多了哪些檔案」判斷結果才不會算到別張去。</li>
+<li>搬的時候 <code>img</code> 裡已經有同名、內容也一樣的就不搬：Muse 的回覆有時會帶上同一個對話裡之前的圖。只有這種檔案的那一張算沒給新的圖。</li>
+<li>同名但內容不一樣（例如 Gemini 用時間當檔名）加 <code>-2</code>，不蓋掉。</li>
+<li>工具的原始回覆不印（好幾個帳號同時在畫，印出來會混在一起）。</li>
+<li>結束代碼：0＝都畫好了、2＝畫好一部分、1＝一張都沒有。</li>
+</ul>
+<h3>給程式看的進度（AI_KIT_EVENTS=1）</h3>
+<p>跟畫一張一樣，跟某一張有關的 step 多一個 <code>item</code>（第幾張，從 1 算）：</p>
+<ul>
+<li><code>{&quot;step&quot;: &quot;start&quot;, &quot;account&quot;: 2, &quot;item&quot;: 3}</code>：第 3 張交給帳號 2。</li>
+<li><code>{&quot;step&quot;: &quot;ok&quot;, &quot;account&quot;: 2, &quot;item&quot;: 3, &quot;files&quot;: [...]}</code>：第 3 張畫好了（已經搬進 img），視窗馬上顯示小圖。</li>
+<li><code>{&quot;step&quot;: &quot;limit&quot;／&quot;fail&quot;／&quot;skip&quot;, &quot;account&quot;: 2, &quot;item&quot;: 3}</code>：這個帳號沒畫出來，第 3 張回去排隊。</li>
+<li><code>{&quot;step&quot;: &quot;gave_up&quot;, &quot;item&quot;: 4, &quot;why&quot;: &quot;Muse 帳號 2：沒有收到圖&quot;}</code>：第 4 張每個帳號都試過了。</li>
+<li>一張都沒有時，最後還是 <code>{&quot;step&quot;: &quot;failed&quot;}</code>（跟畫一張一樣）。</li>
+</ul>
+<h3>視窗</h3>
+<ul>
+<li>張數用「畫好的張數」算，不用檔案數（Muse 有時一張會多給別的檔案）。</li>
+<li>「自動」：Muse 有幾張沒畫出來，剩下的張數改用 Gemini 畫。</li>
+<li>「補畫 N 張」：同一段描述 <code>--count N</code>，之前畫好的留著、跟補畫好的一起排進小圖，用到的帳號也一起算。</li>
+</ul>
+<h3>測試怎麼做</h3>
+<ul>
+<li>單元測試 <code>tests/test_batch.py</code>：假的服務，檢查同時畫、用完交給別的帳號、沒登入跳過、被拒絕換帳號再放棄、用完的不拿來同時畫、同名檔案、之前就有的檔案、<code>--count</code>／<code>--and</code> 的解析。</li>
+<li>視窗：假 kit 也會「一次畫好幾張」（描述有「缺一張」就最後一張沒畫出來），背景 Chrome 照使用者的方式點：選張數、同時畫、補畫、自動換 Gemini、一張時照舊。</li>
+<li>真的帳號：<code>kit draw --count 4</code> 兩個帳號同時畫（4 張大約 1 分 45 秒）；<code>AI_KIT_EVENTS=1</code> 跑 <code>--count 2</code>，stdout 每一行都是 JSON、有 item 和檔案。</li>
+</ul><div class='nav'><a href='index.html'>‹ 目錄</a><a href='empty.html'>1 空的狀態 ›</a></div></main><footer>AI 畫圖懶人包 設計稿</footer><script>
+function fitAll(){document.querySelectorAll('[data-w]').forEach(function(box){
+  var f=box.querySelector('iframe');var w=+box.dataset.w,h=+box.dataset.h;
+  var k=Math.min(1,box.clientWidth/w);if(box.dataset.min){k=Math.max(k,+box.dataset.min);}
+  f.style.width=w+'px';f.style.height=h+'px';f.style.transform='scale('+k+')';
+  var inner=box.querySelector('.inner');if(inner){inner.style.width=(w*k)+'px';inner.style.height=(h*k)+'px';}
+});}
+addEventListener('resize',fitAll);addEventListener('load',fitAll);fitAll();
+</script></body></html>

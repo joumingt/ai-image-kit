@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI 畫圖懶人包 視窗設計稿</title>
+<style>
+:root{--ink:#2B2620;--paper:#FFFFFF;--bg:#FBF8F3}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);font-family:'Microsoft JhengHei UI','Microsoft JhengHei',sans-serif;color:#2B2620}
+body{display:grid;grid-template-columns:250px 1fr;grid-template-rows:auto 1fr;height:100vh}
+header{grid-column:1/3;display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:10px 16px;background:var(--paper);border-bottom:1px solid #E8E1D7}
+header h1{margin:0 8px 0 0;font-size:20px;font-weight:400}
+header input[type=search]{font:inherit;font-size:15px;padding:5px 12px;border-radius:999px;border:2px solid #E8E1D7;width:240px}
+header label{font-size:14px;display:flex;align-items:center;gap:6px}
+header .hint{font-size:13px;color:#6E6359;margin-left:auto}
+nav{overflow:auto;background:#fff;border-right:1px solid #E8E1D7;padding:8px}
+nav button{display:flex;width:100%;justify-content:space-between;font:inherit;font-size:15px;text-align:left;padding:7px 12px;margin:2px 0;border-radius:12px;border:2px solid transparent;background:none;cursor:pointer}
+nav button:hover{background:#F6F1EA}
+nav button[aria-pressed=true]{background:#E2F2EF;border-color:#1E7770;color:#1E7770;font-weight:700}
+nav button small{color:#6E6359}
+main{overflow:auto;padding:14px 18px 40px}
+#parts{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+#parts button{font:inherit;font-size:14px;padding:4px 14px;border-radius:999px;border:2px solid #E8E1D7;background:#fff;cursor:pointer}
+#parts button[aria-pressed=true]{background:#FCEAE3;border-color:#C4502C}
+.board{margin:0 0 26px}
+.board a{display:inline-block;font-size:17px;margin-bottom:6px;padding:2px 12px;border-radius:999px;border:2px solid #E8E1D7;background:#fff;color:inherit;text-decoration:none}
+.board .box{position:relative;overflow:hidden;border-radius:14px;background:#fff;box-shadow:0 1px 2px rgba(60,40,20,.06),0 4px 16px rgba(60,40,20,.08)}
+.board iframe{position:absolute;left:0;top:0;border:0;transform-origin:0 0;pointer-events:none}
+.board .wait{position:absolute;inset:0;display:grid;place-items:center;color:#8A7F74;font-size:14px}
+</style>
+</head>
+<body>
+<header>
+  <h1>AI 畫圖懶人包 視窗設計稿</h1>
+  <input type="search" id="q" placeholder="找稿子（票號、名字）">
+  <label>大小 <input type="range" id="zoom" min="20" max="100" value="60"> <span id="zv">60%</span></label>
+  <span class="hint">一次只排一小頁；捲到才載入。點標題＝新分頁看原尺寸</span>
+</header>
+<nav id="nav"></nav>
+<main id="main"><div id="parts"></div><div id="list"></div></main>
+<script id="data" type="application/json">{"per":10,"topics":[{"id":"draw","name":"畫圖與作品","boards":[{"file":"n19_batch_done.html","title":"#16 一次畫好幾張：畫好了、沒畫出來的","w":2300,"h":1049},{"file":"n18_batch.html","title":"#16 一次畫好幾張：選張數、同時畫","w":2300,"h":1049},{"file":"a_draw.html","title":"#12 已經做好：畫圖與做影片","w":1860,"h":810},{"file":"n17_viewer.html","title":"#12 最近的作品：點一下放大","w":1140,"h":918},{"file":"n08_done.html","title":"#12 畫好了","w":1140,"h":970},{"file":"n07_drawing.html","title":"#12 畫圖中（含自動換帳號）","w":1140,"h":995},{"file":"n01_home.html","title":"#12 首頁：畫圖、最近的作品、帳號","w":1140,"h":1252}]},{"id":"video","name":"做影片","boards":[{"file":"n10_video_done.html","title":"#12 影片做好了","w":1140,"h":893},{"file":"n09_video.html","title":"#12 做影片","w":1140,"h":945}]},{"id":"accounts","name":"帳號與剩多少","boards":[{"file":"n03_remove.html","title":"#11 移除帳號：再確認一次","w":1140,"h":919},{"file":"n02_cards.html","title":"#11 帳號卡片的各種狀態（含 ⋯ 選單）","w":1140,"h":1024}]},{"id":"login","name":"新增帳號與登入","boards":[{"file":"n06_add_fail.html","title":"#11 新增帳號：好像還沒登入","w":1140,"h":944},{"file":"n05_add_ok.html","title":"#11 新增帳號：成功","w":1140,"h":918},{"file":"n04_add_steps.html","title":"#11 新增帳號：三個大步驟（等待中）","w":1140,"h":970}]},{"id":"empty","name":"空的狀態","boards":[{"file":"n12_empty_works.html","title":"#12 空的狀態：還沒有作品","w":1140,"h":821},{"file":"n11_empty_accounts.html","title":"#11 空的狀態：還沒有帳號（第一次打開）","w":1140,"h":893}]},{"id":"errors","name":"錯誤與提醒","boards":[{"file":"n16_draw_fail.html","title":"#12 錯誤：沒有畫出來","w":1140,"h":1071},{"file":"n15_locked.html","title":"#11 錯誤：這台電腦被公司鎖住了（kit doctor 的結果）","w":1140,"h":919},{"file":"n14_window_open.html","title":"#11 錯誤：專用的 Chrome 視窗還開著","w":1140,"h":893},{"file":"n13_all_spent.html","title":"#12 錯誤：每個帳號都用完了","w":1140,"h":918}]}]}</script>
+<script>
+const D = JSON.parse(document.getElementById('data').textContent);
+const PER = D.per;
+let topic = D.topics[0].id, part = 0, zoom = 0.6;
+try { const s = JSON.parse(localStorage.getItem('aikit-design') || '{}'); if (s.topic) topic = s.topic; if (s.part) part = s.part; if (s.zoom) zoom = s.zoom; } catch (e) {}
+const save = () => { try { localStorage.setItem('aikit-design', JSON.stringify({ topic, part, zoom })); } catch (e) {} };
+const nav = document.getElementById('nav'), parts = document.getElementById('parts'), list = document.getElementById('list');
+const zr = document.getElementById('zoom'), zv = document.getElementById('zv'), q = document.getElementById('q');
+
+// 捲到畫面附近才放進 iframe；離開很遠就卸掉（一次只有幾張在跑）
+const io = new IntersectionObserver(es => {
+  for (const e of es) {
+    const box = e.target, f = box.querySelector('iframe');
+    if (e.isIntersecting && !f.getAttribute('src')) f.setAttribute('src', box.dataset.src);
+    if (!e.isIntersecting && f.getAttribute('src')) f.removeAttribute('src');
+  }
+}, { root: document.getElementById('main'), rootMargin: '600px 0px' });
+
+function boardsOf() {
+  const k = q.value.trim().toLowerCase();
+  if (k) return D.topics.flatMap(t => t.boards).filter(b => (b.title + ' ' + b.file).toLowerCase().includes(k));
+  return D.topics.find(t => t.id === topic).boards;
+}
+function render() {
+  io.disconnect(); list.innerHTML = ''; parts.innerHTML = '';
+  for (const b of nav.children) b.setAttribute('aria-pressed', !q.value.trim() && b.dataset.t === topic);
+  const all = boardsOf(), n = Math.ceil(all.length / PER);
+  if (part >= n) part = 0;
+  if (n > 1) for (let i = 0; i < n; i++) {
+    const b = document.createElement('button');
+    b.textContent = `${i * PER + 1}～${Math.min(all.length, (i + 1) * PER)}`;
+    b.setAttribute('aria-pressed', i === part);
+    b.onclick = () => { part = i; save(); render(); document.getElementById('main').scrollTop = 0; };
+    parts.appendChild(b);
+  }
+  for (const b of all.slice(part * PER, part * PER + PER)) {
+    const el = document.createElement('div'); el.className = 'board';
+    const a = document.createElement('a'); a.href = '板/' + b.file; a.target = '_blank'; a.textContent = b.title;
+    const box = document.createElement('div'); box.className = 'box'; box.dataset.src = '板/' + b.file;
+    box.style.width = (b.w * zoom) + 'px'; box.style.height = (b.h * zoom) + 'px';
+    const f = document.createElement('iframe'); f.width = b.w; f.height = b.h; f.style.transform = `scale(${zoom})`; f.title = b.title;
+    const w = document.createElement('div'); w.className = 'wait'; w.textContent = '載入中…';
+    box.append(w, f); el.append(a, box); list.appendChild(el); io.observe(box);
+  }
+}
+for (const t of D.topics) {
+  const b = document.createElement('button'); b.dataset.t = t.id;
+  b.innerHTML = `<span></span><small>${t.boards.length}</small>`; b.firstChild.textContent = t.name;
+  b.onclick = () => { topic = t.id; part = 0; q.value = ''; save(); render(); document.getElementById('main').scrollTop = 0; };
+  nav.appendChild(b);
+}
+zr.value = Math.round(zoom * 100); zv.textContent = zr.value + '%';
+zr.oninput = () => { zoom = zr.value / 100; zv.textContent = zr.value + '%'; save(); render(); };
+q.oninput = () => { part = 0; render(); };
+if (!D.topics.some(t => t.id === topic)) topic = D.topics[0].id;
+render();
+</script>
+</body>
+</html>
