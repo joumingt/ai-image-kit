@@ -112,10 +112,14 @@ AI 會照 `AGENTS.md` 一步一步做，每一步都會跟你說結果：
 
 跟 AI 說「**還剩多少**」。它會一個帳號一個帳號查（一個帳號大約 15 秒），告訴你 Muse、Gemini 各還剩幾 %、什麼時候恢復。
 
-### 畫圖工具會自己更新嗎？
+### 會自己更新嗎？怎麼看版本？
 
-會。Muse 和 Gemini 的網站常改版，畫圖用的兩個工具（muse-cli、gemini-webapi）也常出新版。懶人包每天會自己在背景看一次：
-有新版就**先試用**，確定能用才換；新版有問題就繼續用原本的，不會讓你突然畫不出圖。想馬上更新就跟 AI 說「**幫我更新**」。
+會。懶人包自己、和畫圖用的兩個工具（muse-cli、gemini-webapi；Muse 和 Gemini 的網站常改版，它們也常出新版），每天會自己在背景看一次：
+有新版就**先試用**，確定能用才換；新版有問題就繼續用原本的，不會讓你突然畫不出圖。懶人包更新只換程式和說明，**`img` 裡的圖不會動**，帳號也不用重新登入。
+
+- 想馬上更新：跟 AI 說「**幫我更新**」。
+- 想知道現在是哪一版：跟 AI 說「**現在是哪一版**」。
+- 2026 年 12 月 11 日下載的 v1.0.0 還沒有自動更新：請照第 2 節**重新下載一次**（先把 `img` 裡的圖搬到別的地方），之後就會自己更新。
 
 ## 5. 開始畫圖
 
@@ -188,7 +192,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/kit.ps1 gemini "一隻
 | `tools/runner.py` | 畫圖時挑帳號：先用剩最多的；額度用完、或沒給圖，就換下一個 |
 | `tools/status.py` | `kit status`：每個帳號還剩多少。Muse 是在背景打開 Muse 網頁的「訂閱」頁讀「已使用 N%」；Gemini 是登入時 Gemini 本來就會回傳用量 |
 | `tools/services/` | 一個服務一個檔案。`muse.py`：把登入狀態交給 muse-cli 叫 Muse 畫圖（muse-cli 一定要從檔案讀 cookie，所以每次開一個暫存資料夾給它，**跑完整個刪掉**）；`gemini.py`：把登入狀態交給 gemini-webapi 叫 Gemini 畫圖 |
-| `tools/updater.py` | 畫圖工具自動更新：每天最多看一次 PyPI，有新版先用 uv 暫時下載來試（不花額度的檢查），能用才換、換不上去就裝回原本的版本。紀錄在 `%USERPROFILE%\.ai-image-kit\` |
+| `tools/updater.py` | 自動更新。懶人包自己：每天看一次這個 repo 的 Releases，有新版就下載、比對 SHA-256、解壓縮到暫存資料夾試跑，過了才換（先備份，換完不能跑就換回來；不碰 `img`）。畫圖工具：每天最多看一次 PyPI，有新版先用 uv 暫時下載來試（不花額度的檢查），能用才換、換不上去就裝回原本的版本。紀錄在 `%USERPROFILE%\.ai-image-kit\` |
+| `VERSION`、`.github/workflows/release.yml` | 懶人包的版本。推 `v` 開頭的 tag 時，GitHub 自動打包 `ai-image-kit.zip` 和它的 SHA-256 發到 Releases；使用者的懶人包從這裡下載、比對 SHA-256、試跑過才換 |
 | `tools/locks.py` | 好幾個程式同時跑時（例如背景更新和畫圖）排隊用同一個 Chrome 身分、同一個紀錄檔 |
 | `tools/muse.py`、`tools/gemini.py` | 舊的用法（`uv run tools/muse.py draw …`）還能跑，內容轉給上面的程式 |
 | `AGENTS.md`、`CLAUDE.md` | 給 AI 看的使用說明：要畫圖時跑哪個程式、不准叫你貼 cookie、出錯時怎麼跟你說 |

@@ -1,4 +1,4 @@
-"""外部工具自動更新：muse-cli（畫 Muse 用）、gemini-webapi（畫 Gemini 用）。
+"""自動更新：懶人包自己（GitHub Releases，見 Kit）和外部工具 muse-cli（畫 Muse 用）、gemini-webapi（畫 Gemini 用）。
 
 這兩個都是非官方的開源工具，網站一改版就得跟著更新，不然會突然畫不出圖。所以每天最多查一次 PyPI：
 
@@ -225,9 +225,18 @@ class Tool:
     service = ""      # 哪個服務用它
     name = ""         # 給使用者看的
     restart = False   # 換完要重開程式才會用到新版（Python 套件已經載入了）
+    source = " PyPI"  # 從哪裡查新版（訊息用）
+
+    def skip_reason(self) -> str | None:
+        """這台電腦不該自動更新它的原因（None＝照常更新）"""
+        return None
 
     def installed(self) -> str | None:
         raise NotImplementedError
+
+    def latest(self) -> str:
+        """最新版的版本號；連不上就丟例外"""
+        return pypi_latest(self.package)
 
     def test(self, version: str | None) -> tuple[str, str]:
         """version＝要試的新版（None＝目前的版本）。回傳 (ok|bad|unknown, 說明)"""
@@ -355,7 +364,198 @@ class GeminiWebapi(Tool):
         return "rolled_back", out.strip()[-300:]
 
 
-TOOLS = [MuseCli(), GeminiWebapi()]
+class Kit(Tool):
+    """懶人包自己：從這個 repo 的 GitHub Releases 下載 ai-image-kit.zip（推 v* tag 時 Actions 打包的）。
+
+    先比對 SHA-256、解壓縮到暫存資料夾試跑；過了才把 zip 裡的檔案一個一個換進懶人包資料夾，
+    換之前把會被蓋掉的檔案備份到 %USERPROFILE%\\.ai-image-kit\\kit-backup，換完再試跑一次，不過就換回備份。
+    只換 zip 裡有的檔案，**絕對不碰 img/**；帳號、登入、用量的紀錄都在使用者資料夾，本來就不在這裡。
+    用 git 下載的資料夾（開發用）不自動更新，請用 git pull。
+    """
+    key = "kit"
+    name = "懶人包"
+    restart = True
+    source = " GitHub"
+    REPO = "joumingt/ai-image-kit"
+    ASSET = "ai-image-kit.zip"
+    MAX_ZIP = 50 * 1024 * 1024
+    MUST_HAVE = ("VERSION", "tools/kit.ps1", "tools/kit.py")
+
+    def __init__(self):
+        self.release: dict = {}
+
+    @property
+    def staging(self) -> Path:
+        return DATA / "kit-staging"
+
+    @property
+    def backup(self) -> Path:
+        return DATA / "kit-backup"
+
+    def skip_reason(self) -> str | None:
+        if (ROOT / ".git").exists():
+            return "用 git 下載的資料夾，不自動更新，要更新請用 git pull"
+        return None
+
+    def installed(self) -> str | None:
+        try:
+            return (ROOT / "VERSION").read_text(encoding="utf-8").strip() or None
+        except OSError:
+            return None
+
+    def latest(self) -> str:
+        # 測試用：AI_KIT_RELEASE_API 指到假的 release（例如本機的 http.server）
+        api = os.environ.get("AI_KIT_RELEASE_API") or f"https://api.github.com/repos/{self.REPO}/releases/latest"
+        allowed = api.rsplit("/", 1)[0] + "/" if os.environ.get("AI_KIT_RELEASE_API") else \
+            f"https://github.com/{self.REPO}/releases/download/"
+        req = urllib.request.Request(api, headers={"User-Agent": "ai-image-kit-updater",
+                                                   "Accept": "application/vnd.github+json"})
+        with urllib.request.urlopen(req, timeout=15) as res:
+            data = json.load(res)
+        urls = {a.get("name"): a.get("browser_download_url", "") for a in data.get("assets", [])}
+        zip_url, sha_url = urls.get(self.ASSET, ""), urls.get(self.ASSET + ".sha256", "")
+        ok = zip_url.startswith(allowed) and sha_url.startswith(allowed)  # 只從這個 repo 的 Releases 下載
+        self.release = {"version": str(data.get("tag_name", "")).lstrip("v"), "zip": zip_url, "sha": sha_url, "ok": ok}
+        return self.release["version"]
+
+    @staticmethod
+    def _download(url: str, limit: int) -> bytes:
+        req = urllib.request.Request(url, headers={"User-Agent": "ai-image-kit-updater"})
+        with urllib.request.urlopen(req, timeout=60) as res:
+            data = res.read(limit + 1)
+        if len(data) > limit:
+            raise ValueError("檔案太大")
+        return data
+
+    def _files(self, data: bytes) -> dict[str, bytes]:
+        """zip 裡的檔案（路徑用 /）。路徑怪怪的（絕對路徑、..）就整個不要；img/ 裡的不拿"""
+        import io
+        import zipfile
+        files: dict[str, bytes] = {}
+        with zipfile.ZipFile(io.BytesIO(data)) as z:
+            names = [i.filename for i in z.infolist() if not i.is_dir()]
+            tops = {n.split("/", 1)[0] for n in names}
+            strip = ""
+            if len(tops) == 1 and all("/" in n for n in names):  # 外面多包了一層資料夾
+                strip = tops.pop() + "/"
+            for name in names:
+                rel = name[len(strip):]
+                parts = rel.split("/")
+                if not rel or rel.startswith("/") or ":" in rel or any(x in ("", ".", "..") for x in parts):
+                    raise ValueError(f"zip 裡有奇怪的路徑：{name}")
+                if parts[0].lower() == "img":
+                    continue
+                files[rel] = z.read(name)
+        missing = [m for m in self.MUST_HAVE if m not in files]
+        if missing:
+            raise ValueError(f"zip 裡少了 {', '.join(missing)}")
+        return files
+
+    def _smoke(self, root: Path) -> tuple[bool, str]:
+        """不花額度的試跑：kit.ps1 語法沒錯、kit.py 跑得起來（--help 會把所有程式都載入一次）"""
+        ps1 = str(root / "tools" / "kit.ps1").replace("'", "''")
+        code, out = _run(["powershell", "-NoProfile", "-Command",
+                          f"$e=$null; [void][System.Management.Automation.Language.Parser]::ParseFile('{ps1}',"
+                          "[ref]$null,[ref]$e); if ($e.Count) { $e | ForEach-Object { $_.Message }; exit 1 }"], 60)
+        if code != 0:
+            return False, f"kit.ps1 語法錯誤：{out.strip()[-200:]}"
+        uv = find_uv()
+        if not uv:
+            return False, "找不到 uv"
+        code, out = _run([uv, "run", "-q", *pin_args(), str(root / "tools" / "kit.py"), "--help"], TEST_TIMEOUT)
+        if code != 0:
+            return False, f"kit.py 跑不起來：{out.strip()[-300:]}"
+        return True, ""
+
+    def test(self, version: str | None) -> tuple[str, str]:
+        if version is None:
+            ok, detail = self._smoke(ROOT)
+            return ("ok" if ok else "bad"), detail
+        if not self.release.get("ok"):
+            return "unknown", f"GitHub 上的新版沒有附 {self.ASSET} 和 {self.ASSET}.sha256"
+        try:
+            data = self._download(self.release["zip"], self.MAX_ZIP)
+            sha = self._download(self.release["sha"], 4096).decode("utf-8", "replace").split()
+        except Exception as e:  # noqa: BLE001
+            return "unknown", f"下載失敗（{type(e).__name__}）"
+        import hashlib
+        if not sha or hashlib.sha256(data).hexdigest().lower() != sha[0].lower():
+            return "unknown", "下載的檔案跟 SHA-256 對不起來（可能沒下載完整）"
+        try:
+            files = self._files(data)
+        except Exception as e:  # noqa: BLE001  zip 壞掉、少檔案
+            return "bad", str(e)
+        if files["VERSION"].decode("utf-8", "replace").strip() != version:
+            return "bad", "zip 裡的 VERSION 跟 release 的版本不一樣"
+        shutil.rmtree(self.staging, ignore_errors=True)
+        for rel, content in files.items():
+            dest = self.staging / rel
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_bytes(content)
+        ok, detail = self._smoke(self.staging)
+        if SIMULATE == "fail-test":
+            ok, detail = False, "（模擬試用沒過）"
+        return ("ok" if ok else "bad"), detail
+
+    def switch(self, new: str, old: str) -> tuple[str, str]:
+        files = [p.relative_to(self.staging).as_posix() for p in self.staging.rglob("*") if p.is_file()]
+        shutil.rmtree(self.backup, ignore_errors=True)
+        (self.backup / "files").mkdir(parents=True)
+        created = []
+        try:
+            for rel in files:  # 先備份會被蓋掉的檔案，記下新多出來的檔案
+                target = ROOT / rel
+                if target.exists():
+                    dest = self.backup / "files" / rel
+                    dest.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copy2(target, dest)
+                else:
+                    created.append(rel)
+            (self.backup / "created.txt").write_text("\n".join(created), encoding="utf-8")
+            (self.backup / "VERSION.txt").write_text(old, encoding="utf-8")
+        except OSError as e:
+            return "busy", f"備份失敗：{e}"
+        try:
+            for rel in files:
+                target = ROOT / rel
+                target.parent.mkdir(parents=True, exist_ok=True)
+                tmp = target.with_name(target.name + ".kit-new")
+                shutil.copyfile(self.staging / rel, tmp)
+                os.replace(tmp, target)
+            ok, detail = self._smoke(ROOT)
+            if ok and self.installed() == new and SIMULATE != "fail-switch":
+                shutil.rmtree(self.staging, ignore_errors=True)
+                return "switched", ""
+            detail = detail or "換完的版本不對"
+        except OSError as e:
+            detail = f"換檔案失敗：{e}"
+        self.restore()
+        return "rolled_back", detail
+
+    def restore(self) -> bool:
+        """換回備份（上一版）。成功回 True"""
+        ok = True
+        files = self.backup / "files"
+        for src in (p for p in files.rglob("*") if p.is_file()):
+            try:
+                target = ROOT / src.relative_to(files)
+                target.parent.mkdir(parents=True, exist_ok=True)
+                tmp = target.with_name(target.name + ".kit-old")
+                shutil.copyfile(src, tmp)
+                os.replace(tmp, target)
+            except OSError as e:
+                ok = False
+                log(f"換回 {src} 失敗：{e}")
+        try:
+            for rel in (self.backup / "created.txt").read_text(encoding="utf-8").splitlines():
+                if rel:
+                    (ROOT / rel).unlink(missing_ok=True)
+        except OSError:
+            pass
+        return ok
+
+
+TOOLS = [Kit(), MuseCli(), GeminiWebapi()]
 
 
 # ---------- 流程 ----------
@@ -367,14 +567,18 @@ def check_tool(tool: Tool, say=print) -> str:
         if say is not log:
             say(msg)
 
+    reason = tool.skip_reason()
+    if reason:
+        tell(f"{tool.name}：{reason}")
+        return "skip"
     current = tool.installed()
     if current is None:
         tell(f"{tool.name}：還沒裝好，跳過（要裝：kit setup）")
         return "skip"
     try:
-        latest = pypi_latest(tool.package)
-    except Exception as e:  # noqa: BLE001  沒網路、PyPI 掛了
-        tell(f"{tool.name}：連不上 PyPI（可能沒有網路），之後再試（{type(e).__name__}）")
+        latest = tool.latest()
+    except Exception as e:  # noqa: BLE001  沒網路、PyPI 或 GitHub 掛了
+        tell(f"{tool.name}：連不上{tool.source}（可能沒有網路），之後再試（{type(e).__name__}）")
         return "retry"
     if not newer(latest, current):
         tell(f"{tool.name}：{current} 已經是最新版")

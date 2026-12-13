@@ -11,7 +11,8 @@
 #   gemini "描述"    叫 Gemini 畫一張圖（同上）
 #   open [檔案]      打開一張圖（沒給檔名就打開 img 裡最新的那張）
 #   muse [--account N] <其他指令>  muse-cli 的其他功能（例如 muse history --limit 3）
-#   update           現在就看 muse-cli、gemini-webapi 有沒有新版（平常每天自動在背景看一次；先試用，能用才換）
+#   update           現在就看懶人包、muse-cli、gemini-webapi 有沒有新版（平常每天自動在背景看一次；先試用，能用才換）
+#   version          懶人包和畫圖工具現在的版本
 #
 # 多個帳號：一個帳號一個專用的 Chrome 身分（第 1 個 %USERPROFILE%\.ai-chrome、第 2 個 .ai-chrome-2…），
 # 每個身分裡登入一組 Muse 和 Google 帳號；只有 Muse 或只有 Google 有第二個帳號也可以，另一個分頁不登入就好。
@@ -101,8 +102,9 @@ switch ($Cmd) {
   "gemini" { Invoke-Kit (@("draw", "--via", "gemini") + $Rest) }
   "muse" { Invoke-Kit (@("muse") + $Rest) }
   "update" { Invoke-Kit (@("update") + $Rest) }
+  "version" { Invoke-Kit @("version") }
   default {
-    Write-Output "用法：powershell -NoProfile -ExecutionPolicy Bypass -File tools/kit.ps1 <setup|login [N|new]|check|status|accounts|draw|gemini|open|muse|update> [參數]"
+    Write-Output "用法：powershell -NoProfile -ExecutionPolicy Bypass -File tools/kit.ps1 <setup|login [N|new]|check|status|accounts|draw|gemini|open|muse|update|version> [參數]"
     exit 0
   }
 }

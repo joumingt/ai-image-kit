@@ -11,7 +11,8 @@
   uv run tools/kit.py accounts [add|name|disable|enable|remove] …   帳號管理（kit accounts help 看說明）
   uv run tools/kit.py status [--json] [--cached] 每個帳號還剩多少額度（--cached：只看上次記下的，不重新查）
   uv run tools/kit.py muse [--account N] <…>     muse-cli 的其他指令
-  uv run tools/kit.py update                     現在就看 Muse 工具、Gemini 工具有沒有新版（平常每天自動在背景看一次）
+  uv run tools/kit.py update                     現在就看懶人包、Muse 工具、Gemini 工具有沒有新版（平常每天自動在背景看一次）
+  uv run tools/kit.py version                    懶人包和畫圖工具現在的版本
 
 服務：muse、gemini（清單在 tools/services/__init__.py）。
 """
@@ -197,12 +198,24 @@ def cmd_muse(args: list[str]) -> int:
 def cmd_update(args: list[str]) -> int:
     if "--background" in args:
         return updater.background_main()
-    print("看看 Muse 工具（muse-cli）、Gemini 工具（gemini-webapi）有沒有新版；有的話先試用，能用才換（可能要一兩分鐘）…")
+    print("看看懶人包、Muse 工具（muse-cli）、Gemini 工具（gemini-webapi）有沒有新版；有的話先試用，能用才換（可能要一兩分鐘）…")
     results = updater.run_updates(say=print)
     if "updated" in results.values():
         print("更新好了。")
     elif "retry" in results.values():
         print("這次有些沒辦法更新（看上面的訊息），之後會自動再試，現在照常可以畫圖。")
+    return 0
+
+
+def cmd_version(args: list[str]) -> int:
+    import time
+    for tool in updater.TOOLS:
+        version = tool.installed() or "（還沒裝）"
+        note = f"（{tool.skip_reason()}）" if tool.skip_reason() else ""
+        print(f"{tool.name}：{version}{note}")
+    state = updater.load()
+    if state.get("next_check"):
+        print("下次自動檢查更新：" + time.strftime("%m/%d %H:%M", time.localtime(state["next_check"])))
     return 0
 
 
@@ -234,8 +247,8 @@ def cmd_selftest(args: list[str]) -> int:
 
 
 COMMANDS = {"draw": cmd_draw, "check": cmd_check, "login": cmd_login, "status": cmd_status, "accounts": cmd_accounts,
-            "muse": cmd_muse, "update": cmd_update, "selftest": cmd_selftest}
-QUIET = ("update", "selftest")  # 自動更新自己的指令：不印更新訊息、不再開背景檢查
+            "muse": cmd_muse, "update": cmd_update, "version": cmd_version, "selftest": cmd_selftest}
+QUIET = ("update", "selftest", "version")  # 自動更新自己的指令：不印更新訊息、不再開背景檢查
 
 
 def main(argv: list[str] | None = None) -> int:
