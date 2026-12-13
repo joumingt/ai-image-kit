@@ -2,18 +2,46 @@
 
 say 是印訊息的函式：指令列用 print，視窗程式可以換成自己的（把訊息顯示在畫面上）。
 """
+import time
 from pathlib import Path
 
-from accounts import account_order, accounts, login_hint, mark_ok, mark_spent
-from services import NotReady, Service
+from accounts import account_order, accounts, cached_usage, login_hint, mark_ok, mark_spent, save_usage
+from services import NotReady, Service, Unsupported
 
 ROOT = Path(__file__).resolve().parent.parent
 IMG = ROOT / "img"
+USAGE_MAX_AGE = 24 * 3600  # 記下的用量超過一天才在畫圖前重新查（一天最多多等一次）
+
+
+def refresh_usage(svc: Service, account: int) -> bool:
+    """重新讀這個帳號的剩餘額度並記下來；讀不到（沒登入、服務不支援、網站改版）就算了，不影響畫圖"""
+    try:
+        save_usage(svc.key, account, svc.usage(account))
+        return True
+    except (NotReady, Unsupported):
+        return False
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def refresh_stale(svc: Service, say=print) -> None:
+    """有兩個以上帳號時，挑帳號要靠剩餘額度：記下的數字太舊（或沒有）就先查一次。只有一個帳號不用挑，不查。"""
+    found = accounts()
+    if len(found) < 2:
+        return
+    now = time.time()
+    stale = [n for n in found if now - (cached_usage(svc.key, n) or {}).get("checked_at", 0) > USAGE_MAX_AGE]
+    if not stale:
+        return
+    say(f"先看一下每個 {svc.name} 帳號還剩多少，好挑剩最多的（一天最多一次，大約 {len(stale) * 8} 秒）…")
+    for n in stale:
+        refresh_usage(svc, n)
 
 
 def make(svc: Service, prompt: str, say=print, out_dir: Path = IMG) -> tuple[int, list[Path]]:
-    """照順序用每個帳號試著畫一張，成功就停。回傳 (結束代碼, 新檔案)"""
+    """先用「還沒用完、剩最多」的帳號畫，失敗就換下一個，成功就停。回傳 (結束代碼, 新檔案)"""
     out_dir.mkdir(exist_ok=True)
+    refresh_stale(svc, say)
     tried = False
     for n in account_order(svc.key):
         try:
@@ -29,6 +57,7 @@ def make(svc: Service, prompt: str, say=print, out_dir: Path = IMG) -> tuple[int
                 say(f"  {path}")
             return 0, result.files
         if result.status == "limit":
+            refresh_usage(svc, n)  # 讀一下真正的用量，才知道什麼時候恢復
             mark_spent(svc.key, n)
         if result.message:
             say(result.message)

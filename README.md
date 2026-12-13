@@ -99,7 +99,7 @@ AI 會照 `AGENTS.md` 一步一步做，每一步都會跟你說結果：
 跟 AI 說「**我還有第二個帳號，幫我登入**」。它會再打開一個「第二個帳號專用」的 Chrome 視窗：在 Muse 分頁登入另一個 Muse 帳號、在 Gemini 分頁登入另一個 Google 帳號
 （只有一種有第二個帳號的話，另一個分頁不用登入），登入好把視窗關掉、跟它說「好了」。第三個帳號也一樣。
 
-之後畫圖時，**一個帳號的額度用完、或沒給圖，會自己換下一個帳號**，不用你做什麼；今天用完的帳號隔天自動恢復。
+之後畫圖時，**會先用剩最多的帳號；一個帳號的額度用完、或沒給圖，會自己換下一個帳號**，不用你做什麼。用完的帳號到它恢復的時間（Muse 每週、Gemini 5 小時或每週）就會再拿來用。
 
 ### 想知道每個帳號還剩多少？
 
@@ -171,8 +171,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/kit.ps1 gemini "一隻
 | `tools/kit.ps1` | AI 執行的總入口。`setup`：沒有 uv 就用 winget（或 uv 官網的安裝程式）裝 uv，再用 uv 裝 muse-cli；其他指令（`login`、`check`、`draw`、`gemini`…）都交給 `tools/kit.py` |
 | `tools/kit.py` | Python 這邊的入口。`login`：用一個獨立的資料夾（`%USERPROFILE%\.ai-chrome`）開 Chrome，打開每個服務的登入頁（`login 2` 是第二個帳號，資料夾 `.ai-chrome-2`）；`check`：確認每個帳號都讀得到登入狀態；`draw`：畫圖 |
 | `tools/chrome_login.py` | **重點在這支**。在背景開那個專用的 Chrome 身分，從 Chrome 裡讀出網站的登入狀態（cookie），讀完就關掉。cookie 只放在記憶體裡 |
-| `tools/accounts.py` | 有哪些帳號、哪個帳號今天額度用完了（記在 `.ai-chrome-state.json`，只有帳號編號和日期，沒有登入資料） |
-| `tools/runner.py` | 畫圖時照順序換帳號：額度用完、或沒給圖，就換下一個 |
+| `tools/accounts.py` | 有哪些帳號、各還剩多少、哪個帳號用完了到什麼時候恢復（記在 `.ai-chrome-state.json`，只有帳號編號、數字和時間，沒有登入資料） |
+| `tools/runner.py` | 畫圖時挑帳號：先用剩最多的；額度用完、或沒給圖，就換下一個 |
 | `tools/status.py` | `kit status`：每個帳號還剩多少。Muse 是在背景打開 Muse 網頁的「訂閱」頁讀「已使用 N%」；Gemini 是登入時 Gemini 本來就會回傳用量 |
 | `tools/services/` | 一個服務一個檔案。`muse.py`：把登入狀態交給 muse-cli 叫 Muse 畫圖（muse-cli 一定要從檔案讀 cookie，所以每次開一個暫存資料夾給它，**跑完整個刪掉**）；`gemini.py`：把登入狀態交給 gemini-webapi 叫 Gemini 畫圖 |
 | `tools/muse.py`、`tools/gemini.py` | 舊的用法（`uv run tools/muse.py draw …`）還能跑，內容轉給上面的程式 |
