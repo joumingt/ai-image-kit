@@ -7,7 +7,10 @@
 用法：
   uv run tools/kit.py draw [--via 服務] "描述"   畫一張圖（沒寫 --via 就用 Muse）
   uv run tools/kit.py draw --count 4 "描述" [--and "描述2" …]   一次畫好幾張（分給不同帳號同時畫，一次最多 10 張）
+  uv run tools/kit.py draw --image 圖檔 "描述"    附上參考圖畫（--image 可以給好幾個，最多 4 張）
   uv run tools/kit.py video [--via 服務] "描述"  做一段影片（沒寫 --via 就用第一個能做影片的服務）
+  uv run tools/kit.py transcribe [--via 服務] "錄音檔" [另外的要求]   錄音轉逐字稿，存成錄音旁邊同名的 .txt
+                                                 （沒寫 --via 就先用 Gemini，都沒轉出來再換 Muse：Muse 只能轉很短的；很長的錄音切成 20 分鐘一段轉）
   uv run tools/kit.py check                      每個帳號、每個服務有沒有登入
   uv run tools/kit.py login [N|new]              打開第 N 個帳號（new＝新增一個）的專用 Chrome 視窗讓使用者登入
   uv run tools/kit.py accounts [add|name|disable|enable|remove] …   帳號管理（kit accounts help 看說明）
@@ -19,19 +22,22 @@
 
 服務：muse、gemini（清單在 tools/services/__init__.py）。
 
-視窗程式（tools/app.py）跑 draw、video 時會設環境變數 AI_KIT_EVENTS=1：進度改成一行一個 JSON 印到 stdout
+視窗程式（tools/app.py）跑 draw、video（MCP 服務還有 transcribe）時會設環境變數 AI_KIT_EVENTS=1：進度改成一行一個 JSON 印到 stdout
 （{"say": 訊息}、{"step": 種類, "account": 編號, "via": 服務}、{"notice": 自動更新的訊息}、最後 {"done": 結束代碼, "files": [檔案]}），
 其他輸出（muse-cli 的回覆這些）改印到 stderr。一次畫好幾張時，跟某一張有關的 step 多一個 "item"（第幾張，從 1 算；種類見 runner.py）。
 """
 import json
 import os
+import shutil
 import sys
+import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import runner  # noqa: E402
 import status  # noqa: E402
+import transcript  # noqa: E402
 import updater  # noqa: E402
 from accounts import (MAX_ACCOUNTS, accounts, disabled, display, last_login, load_state, login_hint,  # noqa: E402
                       next_free, profile, remove_account, set_disabled, set_name)
@@ -51,18 +57,55 @@ def emit(**event) -> None:
         pass  # 視窗不在了：照樣做完，檔案還是會存進 img
 
 
-def _make(via: str, prompts: list[str], job: str = "draw") -> int:
-    """畫一張（make）或好幾張（make_many）。結束代碼：0＝都做好了、2＝做好一部分、1＝都沒有"""
+def _make(via: str, prompts: list[str], job: str = "draw", files: list[Path] | None = None,
+          out_dir: Path = runner.IMG, last: bool = True) -> int:
+    """畫一張（make）或好幾張（make_many）。結束代碼：0＝都做好了、2＝做好一部分、1＝都沒有。
+    files：參考圖（draw）或錄音（transcribe）。last＝False：沒做出來的話還會換別的服務再試（先不送 done）"""
     svc = get(via)
     if EVENTS is None:
-        return runner.make_many(svc, prompts, job=job)[0]
+        return runner.make_many(svc, prompts, job=job, files=files, out_dir=out_dir)[0]
 
     def step(kind: str, n: int | None = None, item: int | None = None, **extra) -> None:
         emit(step=kind, account=n, via=svc.key, **({"item": item} if item is not None else {}), **extra)
 
-    code, files = runner.make_many(svc, prompts, say=lambda msg: emit(say=msg), job=job, step=step)
-    emit(done=code, files=[str(p) for p in files])
+    code, made = runner.make_many(svc, prompts, say=lambda msg: emit(say=msg), job=job, step=step, files=files,
+                                  out_dir=out_dir)
+    if last or code == 0:
+        emit(done=code, files=[str(p) for p in made])
     return code
+
+
+IMAGE_EXT = (".png", ".jpg", ".jpeg", ".webp", ".gif", ".heic", ".bmp")
+MAX_IMAGES = 4
+MAX_IMAGE_SIZE = 20 * 1024 * 1024
+
+
+def take_images(args: list[str]) -> tuple[list[Path], list[str]]:
+    """拿出 --image 圖檔（參考圖，#24；可以給好幾個）。回傳 (參考圖, 其他參數)；檔案不對就結束並說明"""
+    raw, rest, i = [], [], 0
+    while i < len(args):
+        if args[i] == "--image" and i + 1 < len(args):
+            raw.append(args[i + 1])
+            i += 2
+        elif args[i].startswith("--image="):
+            raw.append(args[i].split("=", 1)[1])
+            i += 1
+        else:
+            rest.append(args[i])
+            i += 1
+    images = []
+    for r in raw:
+        f = Path(r.strip('"')).expanduser()
+        if not f.is_file():
+            sys.exit(f"找不到參考圖：{r}")
+        if f.suffix.lower() not in IMAGE_EXT:
+            sys.exit(f"參考圖要是圖片檔（{'、'.join(IMAGE_EXT)}）：{r}")
+        if f.stat().st_size > MAX_IMAGE_SIZE:
+            sys.exit(f"參考圖太大了（最多 {MAX_IMAGE_SIZE // 1024 // 1024} MB）：{r}")
+        images.append(f.resolve())
+    if len(images) > MAX_IMAGES:
+        sys.exit(f"參考圖最多 {MAX_IMAGES} 張")
+    return images, rest
 
 
 def parse_draw(args: list[str], default_via: str) -> tuple[str, list[str]]:
@@ -102,10 +145,11 @@ def parse_draw(args: list[str], default_via: str) -> tuple[str, list[str]]:
 
 
 def cmd_draw(args: list[str]) -> int:
+    images, args = take_images(args)
     via, prompts = parse_draw(args, SERVICES[0].key)
     if not prompts:
         sys.exit('要說畫什麼：kit draw "描述"（一次畫好幾張：kit draw --count 4 "描述"）')
-    return _make(via, prompts)
+    return _make(via, prompts, files=images or None)
 
 
 def cmd_video(args: list[str]) -> int:
@@ -116,6 +160,134 @@ def cmd_video(args: list[str]) -> int:
     if not args:
         sys.exit('要說做什麼影片：kit video "描述"')
     return _make(via, [" ".join(args)], job="video")
+
+
+def parse_transcribe(args: list[str]) -> tuple[str | None, str | None, str]:
+    """kit transcribe [--via 服務] "錄音檔" [另外的要求] → (服務（沒寫是 None）, 錄音檔, 另外的要求)"""
+    via, words, i = None, [], 0
+    while i < len(args):
+        if args[i] == "--via" and i + 1 < len(args):
+            via, i = args[i + 1], i + 2
+        elif args[i].startswith("--via="):
+            via, i = args[i].split("=", 1)[1], i + 1
+        else:
+            words.append(args[i])
+            i += 1
+    if not words:
+        return via, None, ""
+    return via, words[0], " ".join(words[1:]).strip()
+
+
+def _writable(folder: Path) -> bool:
+    try:
+        with tempfile.TemporaryFile(dir=folder):
+            return True
+    except OSError:
+        return False
+
+
+def cmd_transcribe(args: list[str]) -> int:
+    """錄音轉逐字稿（#23）。存在錄音旁邊（那裡不能寫就存在 img）。沒寫 --via：每個能轉的服務照順序試，轉出來就停"""
+    via, raw, note = parse_transcribe(args)
+    if not raw:
+        sys.exit('要說哪個錄音檔：kit transcribe "錄音檔"（可以在後面加另外的要求，例如「說話的是王經理和陳小姐」）')
+    audio = Path(raw.strip('"')).expanduser()
+    if not audio.is_file():
+        sys.exit(f"找不到錄音檔：{raw}")
+    audio = audio.resolve()
+    if audio.suffix.lower() not in transcript.AUDIO:
+        sys.exit(f"這不是錄音檔（可以轉的：{'、'.join(transcript.AUDIO)}）：{audio.name}")
+    size = audio.stat().st_size
+    if size == 0:
+        sys.exit(f"錄音檔是空的：{audio}")
+    if size > transcript.MAX_SIZE:
+        sys.exit(f"錄音檔太大了（{size / 1e6:.0f} MB，最多 {transcript.MAX_SIZE // 1024 // 1024} MB）：可以切成幾段再分別轉")
+    try:  # 轉很久：進度一行一行馬上印出來（輸出被別的程式接走時也是）
+        sys.stdout.reconfigure(line_buffering=True)
+    except (AttributeError, ValueError):
+        pass
+    makers = sorted((s for s in SERVICES if s.makes_transcript), key=lambda s: s.transcribe_rank)
+    order = [get(via)] if via else makers
+    out_dir = audio.parent if _writable(audio.parent) else runner.IMG
+    long_ok = [s for s in order if s.makes_transcript and s.transcribe_long]
+    if long_ok:  # 很長的錄音整個丟過去會少一大段：先切成幾段（不長就不切）
+        work = Path(tempfile.mkdtemp(prefix="ai-kit-split-"))
+        try:
+            duration, parts, why = transcript.split_audio(audio, work)
+            if why:
+                _say(f"（沒辦法把錄音切成幾段：{why}。整個錄音一次轉：很長的錄音，逐字稿可能少了後面的部分）")
+            if parts:
+                return _transcribe_parts(audio, duration, parts, note, long_ok, out_dir)
+        finally:
+            shutil.rmtree(work, ignore_errors=True)
+    code = 1
+    for i, svc in enumerate(order):
+        if i:
+            _say(f"\n改用 {svc.name} 再轉一次…")
+        code = _make(svc.key, [note], job="transcribe", files=[audio], out_dir=out_dir, last=i == len(order) - 1)
+        if code == 0:
+            break
+    return code
+
+
+def _say(msg: str) -> None:
+    if EVENTS is not None:
+        emit(say=msg)
+    else:
+        print(msg)
+
+
+def _transcribe_parts(audio: Path, duration: float | None, parts: list, note: str, services: list, out_dir: Path) -> int:
+    """很長的錄音切成好幾段（transcript.split_audio），一段一段轉（每一段照樣換帳號、換服務），再接成一份逐字稿。
+    每轉好一段就先存一次（中途斷掉也留得下轉好的部分）。結束代碼：0＝每一段都轉好了、2＝少了幾段、1＝一段都沒有"""
+    total = len(parts)
+    minutes = round(parts[0].length / 60)
+    lo, hi = transcript.wait_minutes(duration or parts[-1].end)
+    _say(f"錄音有 {transcript.length_text(duration or parts[-1].end)}，整個一次轉會少一大段：切成 {total} 段"
+         f"（一段大約 {minutes} 分鐘），一段一段轉，大約要等 {lo} 到 {hi} 分鐘。")
+    texts: list[str | None] = []
+    path: Path | None = None
+    for i, part in enumerate(parts, 1):
+        _say(f"\n第 {i}/{total} 段（{transcript.hms(part.start)}～{transcript.hms(part.end)}）：")
+        before = next((t for t in reversed(texts) if t), "")
+        ask = transcript.part_note(note, part, transcript.tail(before) if before else "")
+        text = None
+        for j, svc in enumerate(services):
+            if j:
+                _say(f"改用 {svc.name} 再轉這一段…")
+
+            def step(kind: str, n: int | None = None, item: int | None = None, svc=svc, **extra) -> None:
+                if EVENTS is not None and kind not in ("failed", "none"):  # 一段沒轉出來不算整個失敗
+                    emit(step=kind, account=n, via=svc.key, item=i, **extra)
+
+            code, made = runner.make(svc, ask, say=_say, out_dir=part.path.parent, job="transcribe", step=step,
+                                     files=[part.path], announce=False)
+            if code == 0 and made:
+                text = made[0].read_text(encoding="utf-8-sig")
+                break
+        texts.append(text)
+        if text or path:  # 先存一次：還沒轉到的段落標「還沒轉」
+            body = transcript.assemble(parts, texts, waiting="（還沒轉到這一段）")
+            if path is None:
+                path = transcript.save(audio, body, out_dir)
+            else:
+                path.write_text(body, encoding="utf-8-sig")
+    missing = [i for i, t in enumerate(texts, 1) if not t]
+    if path is None:
+        _say(f"\n{total} 段都沒有轉出逐字稿：可能是額度用完了，或錄音的格式不支援。")
+        if EVENTS is not None:
+            emit(done=1, files=[])
+        return 1
+    _say(f"\n{runner.DONE_TEXT['transcribe']}\n  {path}")
+    if missing:
+        spans = "、".join(f"第 {i} 段（{transcript.hms(parts[i - 1].start)}～{transcript.hms(parts[i - 1].end)}）"
+                         for i in missing)
+        _say(f"{spans}沒轉出來，逐字稿裡標了「{transcript.NOT_DONE}」：逐字稿少了這幾段，可以等一下再轉一次整個錄音。")
+    _say("（每一段前面標了它在錄音裡的時間；說話者的編號是一段一段編的，不同段的「說話者 1」不一定是同一個人）")
+    code = 2 if missing else 0
+    if EVENTS is not None:
+        emit(done=code, files=[str(path)])
+    return code
 
 
 def cmd_check(args: list[str]) -> int:
@@ -332,7 +504,7 @@ def cmd_mcp(args: list[str]) -> int:
     return mcp_setup.main(args)
 
 
-COMMANDS = {"draw": cmd_draw, "video": cmd_video, "check": cmd_check, "login": cmd_login, "status": cmd_status, "accounts": cmd_accounts,
+COMMANDS = {"draw": cmd_draw, "video": cmd_video, "transcribe": cmd_transcribe, "check": cmd_check, "login": cmd_login, "status": cmd_status, "accounts": cmd_accounts,
             "muse": cmd_muse, "update": cmd_update, "version": cmd_version, "selftest": cmd_selftest, "mcp": cmd_mcp}
 QUIET = ("update", "selftest", "version")  # 自動更新自己的指令：不印更新訊息、不再開背景檢查
 
@@ -343,7 +515,7 @@ def main(argv: list[str] | None = None) -> int:
     if not args or args[0] in ("-h", "--help") or args[0] not in COMMANDS:
         print(__doc__)
         return 0
-    if os.environ.get("AI_KIT_EVENTS") == "1" and args[0] in ("draw", "video"):
+    if os.environ.get("AI_KIT_EVENTS") == "1" and args[0] in ("draw", "video", "transcribe"):
         EVENTS, sys.stdout = sys.stdout, sys.stderr  # stdout 只留給進度；muse-cli 的回覆這些印到 stderr
     if args[0] not in QUIET:
         for line in updater.pop_notices():  # 背景更新好了：告訴使用者一行就好（--json 時印到 stderr，不弄壞 JSON）

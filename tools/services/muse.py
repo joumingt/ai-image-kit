@@ -11,10 +11,12 @@ import re
 import shutil
 import subprocess
 import tempfile
+import threading
 import time
 import urllib.parse
 from pathlib import Path
 
+import transcript
 from accounts import login_hint, looks_like_limit
 from chrome_login import LoginError, NoLogin, probe_page, read_cookies
 
@@ -76,12 +78,16 @@ def parse_usage(body: str | None, text: str) -> dict:
 # 自動更新試用新版時，改用 uv 暫時下載的那一版（還沒裝進去），見 use_command
 _override: dict | None = None
 
+# 附檔案（錄音、參考圖）的訊息：muse-cli 的 send 只能傳文字，改用 muse_upload.py（在 muse-cli 的 Python 環境裡跑）
+UPLOADER = Path(__file__).resolve().parent.parent / "muse_upload.py"
+
 
 @contextlib.contextmanager
-def use_command(cmd: list[str], timeout: float):
-    """這段期間 run_muse 改跑 cmd（例如 uv tool run --from muse-cli==新版 muse-cli），每次最多跑 timeout 秒"""
+def use_command(cmd: list[str], timeout: float, uploader: list[str] | None = None):
+    """這段期間 run_muse 改跑 cmd（例如 uv tool run --from muse-cli==新版 muse-cli），每次最多跑 timeout 秒。
+    uploader：附檔案時改跑的指令（到 muse_upload.py 為止，例如那一版的 python muse_upload.py）"""
     global _override
-    _override = {"cmd": cmd, "timeout": timeout}
+    _override = {"cmd": cmd, "timeout": timeout, "uploader": uploader}
     try:
         yield
     finally:
@@ -95,6 +101,64 @@ def find_muse_cli() -> str:
     return found
 
 
+def muse_python() -> str:
+    """muse-cli 裝在哪個 Python 環境（uv tool install 的那個）：muse_upload.py 要用那裡的 muse-cli"""
+    dirs = [os.environ.get("UV_TOOL_DIR"), Path(os.environ.get("APPDATA") or Path.home()) / "uv" / "tools"]
+    for d in dirs:
+        for py in (("Scripts", "python.exe"), ("bin", "python")):
+            if d and Path(d, "muse-cli", *py).is_file():
+                return str(Path(d, "muse-cli", *py))
+    from updater import find_uv  # 裝在別的地方：問 uv
+    uv = find_uv()
+    if uv:
+        try:
+            r = subprocess.run([uv, "tool", "dir"], capture_output=True, text=True, timeout=60)
+            for py in (("Scripts", "python.exe"), ("bin", "python")):
+                if Path(r.stdout.strip(), "muse-cli", *py).is_file():
+                    return str(Path(r.stdout.strip(), "muse-cli", *py))
+        except (OSError, subprocess.SubprocessError):
+            pass
+    raise SystemExit("找不到 muse-cli：請跟 AI 說「幫我設定」（或執行 tools/kit.ps1 setup）")
+
+
+def uploader_command() -> list[str]:
+    """跑 muse_upload.py 的指令。-I：不讓 tools 資料夾裡的檔案蓋掉 muse-cli 要用的套件；-X utf8：中文不亂碼"""
+    if _override and _override.get("uploader"):
+        return _override["uploader"]
+    return [muse_python(), "-I", "-X", "utf8", str(UPLOADER)]
+
+
+def _stream(cmd: list[str], env: dict, timeout: float | None, on_line) -> tuple[int, str]:
+    """跑 cmd，輸出一行一行交給 on_line（上傳、等回覆的進度），最後回傳 (結束代碼, 全部的輸出)"""
+    p = subprocess.Popen(cmd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
+                         text=True, encoding="utf-8", errors="replace")
+    killed = threading.Event()
+
+    def kill():
+        killed.set()
+        p.kill()
+
+    timer = threading.Timer(timeout, kill) if timeout else None
+    if timer:
+        timer.start()
+    lines = []
+    try:
+        for line in p.stdout:
+            lines.append(line)
+            on_line(line.rstrip("\n"))
+        code = p.wait()
+    finally:
+        if timer:
+            timer.cancel()
+        if p.poll() is None:
+            p.kill()
+            p.wait()
+        p.stdout.close()
+    if killed.is_set():
+        raise subprocess.TimeoutExpired(cmd, timeout)
+    return code, "".join(lines)
+
+
 def node_id(account: int) -> str:
     """裝置代號每台電腦、每個帳號固定一個，Muse 那邊才不會每次都多一台新裝置（第 1 個帳號沿用原本的算法）"""
     key = f"ai-image-kit:{os.environ.get('COMPUTERNAME', 'pc')}" + ("" if account == 1 else f":{account}")
@@ -105,7 +169,8 @@ def node_id(account: int) -> str:
 def muse_session(account: int = 1):
     """讀一次第 account 個帳號的登入狀態，這段期間用同一份跑好幾個 muse-cli 指令
     （畫圖時「傳訊息」和「讀對話紀錄」只要開一次專用 Chrome）。
-    給的是 run(args, capture=False, echo=True) -> (結束代碼, 輸出)：capture 時把輸出收起來一起回傳（echo 時也照樣印出來）"""
+    給的是 run(args, capture=False, echo=True) -> (結束代碼, 輸出)：capture 時把輸出收起來一起回傳（echo 時也照樣印出來）。
+    upload=True 時改跑 muse_upload.py（附檔案）；on_line 給的話，輸出一行一行交給它（一定會收起來回傳）"""
     command, timeout = (_override["cmd"], _override["timeout"]) if _override else ([find_muse_cli()], None)
     try:
         cookies = read_cookies("https://muse.ai/", lambda d: d in ("muse.ai", ".muse.ai"), account)
@@ -127,10 +192,14 @@ def muse_session(account: int = 1):
             "PYTHONIOENCODING": "utf-8",
         }
 
-        def run(args: list[str], capture: bool = False, echo: bool = True) -> tuple[int, str]:
+        def run(args: list[str], capture: bool = False, echo: bool = True, upload: bool = False,
+                on_line=None) -> tuple[int, str]:
+            cmd = [*(uploader_command() if upload else command), *args]
+            if on_line is not None:
+                return _stream(cmd, env, timeout, on_line)
             if not capture:
-                return subprocess.run([*command, *args], env=env, timeout=timeout).returncode, ""
-            r = subprocess.run([*command, *args], env=env, capture_output=True, text=True, encoding="utf-8",
+                return subprocess.run(cmd, env=env, timeout=timeout).returncode, ""
+            r = subprocess.run(cmd, env=env, capture_output=True, text=True, encoding="utf-8",
                                errors="replace", timeout=timeout)
             out = (r.stdout or "") + (r.stderr or "")
             if echo and out.strip():
@@ -190,9 +259,16 @@ def _turn(ev: dict) -> str | None:
     return md.get("root_message_execution_id") if isinstance(md, dict) else None
 
 
+_ATTACHED = re.compile(r"^\[[^\[\]]*\]$")
+
+
 def _said(ev: dict) -> str:
+    """使用者說的話。附了檔案的話，Muse 會在後面加上「[Voice note]」「[file:audio/mp4 workspace/…]」這種行：拿掉"""
     p = _payload(ev)
-    return (p.get("content") or p.get("display_text") or ev.get("display_text") or "").strip()
+    lines = (p.get("content") or p.get("display_text") or ev.get("display_text") or "").strip().splitlines()
+    while lines and _ATTACHED.match(lines[-1].strip()):
+        lines.pop()
+    return "\n".join(lines).strip()
 
 
 def _event_files(ev: dict) -> set[str]:
@@ -249,7 +325,8 @@ def own_files(events: list, sent: str) -> set[str] | None:
     找不到我們傳的那句話就回傳 None（認不出來）。規則見上面的說明。"""
     evs = sorted((e for e in events if isinstance(e, dict)), key=_seq)
     users = [e for e in evs if e.get("event_name") == "message.user"]
-    mine = [u for u in users if _said(u) == sent.strip()]
+    # 附了錄音的話，Muse 會把聽到的內容接在我們那句話後面（2026-12 實測）：開頭一樣、接著換行也算
+    mine = [u for u in users if _said(u) == sent.strip() or _said(u).startswith(sent.strip() + "\n")]
     if not mine:
         return None
     me = mine[-1]
@@ -334,6 +411,31 @@ def _fetched(out: str, folder: Path) -> list[tuple[str | None, Path]]:
     return got
 
 
+# 逐字稿（#23）。2026-12 實測：Muse 的 AI 不是直接聽錄音：附上的錄音被當成「語音訊息」，先在帳號的主機上用很小的
+# 辨識模型（faster-whisper-tiny）轉成文字，接在訊息後面才交給 AI。20 秒的錄音 9 秒就回；10 分鐘、3 小時的辨識逾時
+# （metadata.transcription_status＝"timeout"），訊息裡只剩「[Voice note]」，AI 一直沒有回（等了 40 分鐘）。
+# 所以 Muse 只適合很短的錄音，kit transcribe 先用 Gemini（真的聽錄音，3 小時的第一段 97 秒）。
+TRANSCRIBE_WAIT = 1800       # 送出後最多等幾秒（等到它講完就不等了）
+TRANSCRIBE_SETTLE = 30       # 回覆以後對話安靜多久算講完（逐字稿可能分好幾則）
+TRANSCRIBE_WAIT_TEXT = "Muse 只能轉幾分鐘內的短錄音，大約要等一兩分鐘"
+TEXT_EXT = (".txt", ".md", ".markdown", ".srt", ".vtt")
+SPEECH_FAILED = ("timeout", "failed", "error", "unavailable")  # 跟 muse_upload.py 一樣：Muse 的語音辨識沒轉出來
+
+
+def reply_text(res: dict | None, folder: Path) -> str:
+    """muse_upload.py send 的結果裡的逐字稿：每一則回覆的內容接起來；Muse 把逐字稿寫成檔案的話，讀那個檔案"""
+    if not res:
+        return ""
+    for row in res.get("downloads") or []:
+        if not isinstance(row, dict) or row.get("error") or not row.get("file"):
+            continue
+        f = Path(row["file"])
+        if f.suffix.lower() in TEXT_EXT and f.is_file() and folder.resolve() in f.resolve().parents:
+            return f.read_text(encoding="utf-8", errors="replace").strip()
+    texts = [r.get("text") or "" for r in res.get("replies") or [] if isinstance(r, dict)]
+    return "\n\n".join(t.strip() for t in texts if t.strip())
+
+
 def asleep(out: str) -> bool:
     """Muse 那邊的主機在睡（新帳號或很久沒用）：連不上 gateway"""
     low = (out or "").lower()
@@ -370,19 +472,48 @@ class Muse(Service):
             return Check("ok")
         return Check("fail", out.strip().splitlines()[-1] if out.strip() else "讀不到狀態")
 
-    def _ask(self, account: int, text: str, out_dir: Path, wait: int, say) -> tuple[list[Path], str]:
+    def _send_files(self, run, text: str, files: list[Path], wait: int, settle: int, say,
+                    download: Path | None = None, upload: bool = False) -> tuple[dict | None, str]:
+        """附上 files 傳一句話（muse_upload.py send），等 Muse 講完。回傳 (send 印出來的 JSON（讀不懂是 None）, 全部的輸出)。
+        upload：小的檔案也先上傳（用完可以從 Muse 主機刪掉）"""
+        args = ["send"]
+        for f in files:
+            args += ["--file", str(f)]
+        if upload:
+            args.append("--upload")
+        args += ["--wait", str(wait), "--settle", str(settle)]
+        if download:
+            args += ["--download", str(download)]
+
+        def show(line: str):
+            if line.startswith("進度："):
+                say(f"  {line.removeprefix('進度：')}")
+            elif not self.quiet and line.strip() and not line.lstrip().startswith(("{", "}", '"', "[", "]")):
+                print(line)
+
+        _, out = run([*args, "--", text], upload=True, on_line=show)
+        return _json_in(out, lambda o: isinstance(o, dict) and "sent" in o), out
+
+    def _ask(self, account: int, text: str, out_dir: Path, wait: int, say,
+             files: list[Path] | None = None) -> tuple[list[Path], str]:
         """傳一句話給 Muse、等它回覆，把它這次做出來的檔案存進 out_dir。回傳 (新檔案, muse-cli 的輸出)。
+        files：一起附上的檔案（參考圖，#24）。
         先下載到 out_dir 裡的暫存資料夾（.muse-…），認出哪些是回覆這句話的（own_files），只把那些搬進 out_dir；
         別的（同一個帳號在別的地方要的圖）跟暫存資料夾一起刪掉，不會出現在 img（#18）。"""
         tmp = Path(tempfile.mkdtemp(prefix=".muse-", dir=out_dir))
         try:
             with muse_session(account) as run:
-                send = ["send", text, "--wait", str(wait), "--download", str(tmp)]
-                _, out = run(send, capture=True, echo=not self.quiet)
+                def send() -> str:
+                    if files:
+                        return self._send_files(run, text, files, wait, 15, say, tmp)[1]
+                    return run(["send", text, "--wait", str(wait), "--download", str(tmp)],
+                               capture=True, echo=not self.quiet)[1]
+
+                out = send()
                 got = _fetched(out, tmp)
                 if not got and asleep(out):
                     self.wake(account, say, run)
-                    _, out = run(send, capture=True, echo=not self.quiet)
+                    out = send()
                     got = _fetched(out, tmp)
                 if got:
                     got = self._only_this_turn(run, text, got)
@@ -403,9 +534,10 @@ class Muse(Service):
             return got
         return [(path, f) for path, f in got if path is None or _norm(path) in mine]
 
-    def draw(self, account: int, prompt: str, out_dir: Path, say) -> Result:
+    def draw(self, account: int, prompt: str, out_dir: Path, say, images: list[Path] | None = None) -> Result:
         say(f"{self.label(account)} 畫圖中，{self.draw_wait}…")
-        new, out = self._ask(account, f"請生成一張圖片：{prompt}", out_dir, 300, say)
+        ask = f"請參考附上的圖片，生成一張圖片：{prompt}" if images else f"請生成一張圖片：{prompt}"
+        new, out = self._ask(account, ask, out_dir, 300, say, images)
         if new:
             return Result("ok", new)
         if looks_like_limit(out):
@@ -425,6 +557,72 @@ class Muse(Service):
         if looks_like_limit(out):
             return Result("limit", message=f"{self.label(account)}：看起來額度用完了，換下一個帳號")
         return Result("fail", message=f"{self.label(account)}：沒有收到影片，換下一個帳號試試")
+
+    transcribe_wait = TRANSCRIBE_WAIT_TEXT
+    transcribe_rank = 2  # 只能轉很短的錄音：Gemini 都不行才用
+
+    def transcribe(self, account: int, audio: Path, note: str, out_dir: Path, say) -> Result:
+        """Muse 的逐字稿（#23）：錄音上傳到這個帳號的 Muse 主機（workspace/user/files），訊息附上它請 Muse 轉。
+        沒寫完（沒看到 transcript.END）就請它接著寫；寫完把上傳的錄音從主機刪掉（不佔 Muse 的空間）。"""
+        label = self.label(account)
+        say(f"{label} 轉逐字稿中（{audio.stat().st_size / 1e6:.0f} MB），{self.transcribe_wait}…")
+        parts: list[str] = []
+        uploaded: list[str] = []
+        tmp = Path(tempfile.mkdtemp(prefix=".muse-", dir=out_dir))
+        try:
+            with muse_session(account) as run:
+                try:
+                    def first() -> tuple[dict | None, str]:  # 錄音一律先上傳：知道路徑，轉完才刪得掉
+                        return self._send_files(run, transcript.first_prompt(note), [audio], TRANSCRIBE_WAIT,
+                                                TRANSCRIBE_SETTLE, say, tmp, upload=True)
+
+                    res, out = first()
+                    if (res is None or not res.get("sent")) and asleep(out):
+                        self.wake(account, say, run)
+                        res, out = first()
+                    if res is None or not res.get("sent"):
+                        if looks_like_limit(out):
+                            return Result("limit", message=f"{label}：看起來額度用完了，換下一個帳號")
+                        last = out.strip().splitlines()[-1] if out.strip() else "沒有回應"
+                        return Result("fail", message=f"{label}：錄音傳不上去（{last[:200]}），換下一個帳號試試")
+                    uploaded = res.get("uploaded") or []
+                    text = reply_text(res, tmp)
+                    if not text and res.get("speech") in SPEECH_FAILED:
+                        return Result("fail", final=True, message=(
+                            f"{label}：Muse 聽不了這麼長的錄音（它先用很小的語音辨識轉文字，錄音一長就逾時；"
+                            "大約只能轉幾分鐘的錄音），不用再試別的 Muse 帳號"))
+                    if not text:
+                        if looks_like_limit(out):
+                            return Result("limit", message=f"{label}：看起來額度用完了，換下一個帳號")
+                        why = "等太久沒有回覆" if not res.get("replies") else "回覆裡沒有逐字稿"
+                        return Result("fail", message=f"{label}：{why}，換下一個帳號試試")
+                    if len(text) < 300 and looks_like_limit(text):
+                        return Result("limit", message=f"{label}：看起來額度用完了，換下一個帳號")
+                    if transcript.not_a_transcript(text):
+                        return Result("fail", message=f"{label}：回的不是逐字稿（{text[:80]}），換下一個帳號試試")
+                    parts.append(text)
+                    done = transcript.finished(text)
+                    while not done and len(parts) < transcript.MAX_ROUNDS:
+                        say(f"{label}：還沒寫完，請它接著寫（第 {len(parts) + 1} 段）…")
+                        res, _ = self._send_files(run, transcript.more_prompt(parts[-1]), [], TRANSCRIBE_WAIT,
+                                                  TRANSCRIBE_SETTLE, say, tmp)
+                        text = reply_text(res, tmp) if res else ""
+                        if transcript.nothing_more(text):  # 「已經寫完了」
+                            done = bool(text)
+                            break
+                        parts.append(text)
+                        done = transcript.finished(text)
+                finally:
+                    if uploaded:
+                        run(["remove", *uploaded], capture=True, echo=False, upload=True)
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+        path = transcript.save(audio, transcript.join(parts), out_dir)
+        return Result("ok", [path], "" if done else transcript.incomplete_note(label, len(parts)))
+
+    def all_failed_transcript_text(self) -> str:
+        return ("每個 Muse 帳號都沒有轉出逐字稿：Muse 只能轉幾分鐘內的短錄音；也可能是額度用完了。"
+                "長的錄音用 Gemini：kit transcribe --via gemini …")
 
     def usage(self, account: int) -> dict:
         try:

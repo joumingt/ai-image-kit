@@ -5,6 +5,8 @@ step 是給程式看的進度（視窗程式用來標出正在用哪個帳號、
   step("start", n)、step("ok"／"limit"／"fail"／"skip", n)：用第 n 個帳號開始做、做的結果
   step("failed")：每個帳號都試過了；step("none")：沒有可以用的帳號；step("disabled")：每個帳號都停用了；
   step("unsupported")：這個服務不能做這件事
+job 是要做的事：draw（畫圖）、video（做影片）、transcribe（逐字稿，#23：files 是錄音、prompt 是另外的要求）。
+畫圖時 files 是參考圖（#24），沒有就是 None。
 一次畫好幾張（make_many）時，跟某一張有關的 step 多一個 item（第幾張，從 1 算）：step("start", n, 2)；
   step("ok", n, 2, files=[檔案])：第 2 張畫好了（已經搬進 img）；
   step("gave_up", None, 2, why=原因)：第 2 張每個帳號都試過了、沒畫出來（其他張可能有畫好）
@@ -98,7 +100,7 @@ def _free_first(svc: Service, numbers: list[int]) -> list[int]:
     return [n for n in numbers if n not in busy] + busy
 
 
-def _give_up(svc: Service, video: bool, tried: bool, say, step) -> None:
+def _give_up(svc: Service, job: str, tried: bool, say, step) -> None:
     """一個帳號都沒做出來：說清楚是沒有帳號、都停用了、還是每個帳號都試過了"""
     if not tried and accounts() and not enabled_accounts():
         step("disabled")
@@ -108,20 +110,55 @@ def _give_up(svc: Service, video: bool, tried: bool, say, step) -> None:
         say("\n" + svc.no_account_text())
     else:
         step("failed")
-        say("\n" + (svc.all_failed_video_text() if video else svc.all_failed_text()))
+        text = {"video": "all_failed_video_text", "transcribe": "all_failed_transcript_text"}.get(job, "all_failed_text")
+        say("\n" + getattr(svc, text)())
+
+
+def _unsupported(svc: Service, job: str, say, step) -> bool:
+    """這個服務不能做這件事：說可以做的有哪些，回 True"""
+    if job == "video" and not svc.makes_video:
+        say(f"{svc.name} 不能做影片（可以做影片的：{'、'.join(s.name for s in SERVICES if s.makes_video)}）")
+    elif job == "transcribe" and not svc.makes_transcript:
+        say(f"{svc.name} 不能轉逐字稿（可以的：{'、'.join(s.name for s in SERVICES if s.makes_transcript)}）")
+    else:
+        return False
+    step("unsupported")
+    return True
+
+
+def _do(svc: Service, job: str, n: int, prompt: str, out_dir: Path, say, files: list[Path] | None) -> Result:
+    """用第 n 個帳號做一次"""
+    if job == "video":
+        return svc.video(n, prompt, out_dir, say)
+    if job == "transcribe":
+        return svc.transcribe(n, files[0], prompt, out_dir, say)
+    if files:
+        return svc.draw(n, prompt, out_dir, say, images=files)
+    return svc.draw(n, prompt, out_dir, say)
+
+
+def _again_args(svc: Service, job: str, prompts: list[str], files: list[Path] | None) -> list[str]:
+    """用新版重跑同一個指令（updater.rerun）的參數"""
+    if job == "transcribe":
+        return [job, "--via", svc.key, str(files[0]), *[p for p in prompts[:1] if p]]
+    images = [w for f in files or [] for w in ("--image", str(f))]
+    return [job, "--via", svc.key, *images, *[w for p in prompts for w in ("--and", p)][1:]]
+
+
+DONE_TEXT = {"draw": "畫好了：", "video": "影片做好了：", "transcribe": "逐字稿好了："}
 
 
 def make(svc: Service, prompt: str, say=print, out_dir: Path = IMG, retry: bool = True,
-         job: str = "draw", step=_no_step) -> tuple[int, list[Path]]:
+         job: str = "draw", step=_no_step, files: list[Path] | None = None,
+         announce: bool = True) -> tuple[int, list[Path]]:
     """照 accounts.account_order 的順序試帳號（有剩的輪流用；job="video" 是做影片），失敗就換下一個，成功就停。
     別的程式正在用的帳號先跳過，空著的都不行才排隊等它（_working）。
-    回傳 (結束代碼, 新檔案)。
+    回傳 (結束代碼, 新檔案)。announce=False：做好了不印「畫好了：檔案」（長錄音的一段，最後才一起說）。
     全部失敗、而且有帳號不是因為額度用完（可能是網站改版、工具要更新）：先看工具有沒有新版，換好就再做一次（retry）。
-    影片的次數跟畫圖分開算：影片用完不會讓這個帳號不能畫圖（用完的紀錄記在「服務:video」）。"""
+    影片的次數跟畫圖分開算：影片用完不會讓這個帳號不能畫圖（用完的紀錄記在「服務:video」）。
+    逐字稿跟畫圖用同一份額度（Muse 每週、Gemini 整體的用量），算在服務本身。"""
     video = job == "video"
-    if video and not svc.makes_video:
-        say(f"{svc.name} 不能做影片（可以做影片的：{'、'.join(s.name for s in SERVICES if s.makes_video)}）")
-        step("unsupported")
+    if _unsupported(svc, job, say, step):
         return 1, []
     spent_key = f"{svc.key}:video" if video else svc.key
     out_dir.mkdir(exist_ok=True)
@@ -132,7 +169,7 @@ def make(svc: Service, prompt: str, say=print, out_dir: Path = IMG, retry: bool 
         step("start", n)
         try:
             with _working(svc, n, say):
-                result = (svc.video if video else svc.draw)(n, prompt, out_dir, say)
+                result = _do(svc, job, n, prompt, out_dir, say, files)
         except NotReady as e:
             if isinstance(e, NotLoggedIn):  # 記下來：下次排到最後，不再先試它
                 record_login(svc.key, n, False)
@@ -143,28 +180,33 @@ def make(svc: Service, prompt: str, say=print, out_dir: Path = IMG, retry: bool 
         step(result.status, n)
         if result.status == "ok":
             mark_used(svc.key, n, spent_key)
-            say("\n影片做好了：" if video else "\n畫好了：")
-            for path in result.files:
-                say(f"  {path}")
+            if announce:
+                say("\n" + DONE_TEXT.get(job, DONE_TEXT["draw"]))
+                for path in result.files:
+                    say(f"  {path}")
+            if result.message:  # 做好了但要提醒的（例如逐字稿可能不完整）
+                say(result.message)
             return 0, result.files
         if result.status == "limit":
             refresh_usage(svc, n)  # 讀一下真正的用量，才知道什麼時候恢復
             mark_spent(spent_key, n)
-        else:
+        elif not result.final:
             failed = True
         if result.message:
             say(result.message)
+        if result.final:  # 換別的帳號也一樣
+            break
     if failed and retry:
         tool = updater.after_failure(svc.key, say)
         if tool:
             say("用新版再做一次…")
             if not tool.restart:
-                return make(svc, prompt, say, out_dir, retry=False, job=job, step=step)
-            if out_dir == IMG:  # 新版的 Python 套件要重開程式才會載入：用新版重跑一次同一個指令
+                return make(svc, prompt, say, out_dir, retry=False, job=job, step=step, files=files, announce=announce)
+            if out_dir == IMG or job == "transcribe":  # 新版的 Python 套件要重開程式才會載入：用新版重跑一次同一個指令
                 before = set(out_dir.iterdir())
-                code = updater.rerun([job, "--via", svc.key, prompt])
+                code = updater.rerun(_again_args(svc, job, [prompt], files))
                 return code, sorted(set(out_dir.iterdir()) - before)
-    _give_up(svc, video, tried, say, step)
+    _give_up(svc, job, tried, say, step)
     return 1, []
 
 
@@ -185,7 +227,7 @@ def _reason(message: str) -> str:
 
 
 def make_many(svc: Service, prompts: list[str], say=print, out_dir: Path = IMG, retry: bool = True,
-              job: str = "draw", step=_no_step) -> tuple[int, list[Path]]:
+              job: str = "draw", step=_no_step, files: list[Path] | None = None) -> tuple[int, list[Path]]:
     """一次畫好幾張（kit draw --count、--and）：分給不同帳號同時畫，每個帳號一次一張，帳號不夠就排隊。
     - 挑帳號跟畫一張一樣（accounts.account_groups）：有剩的輪流；用完的、沒登入的不拿來同時畫，
       某一張在每個可以先用的帳號都沒畫出來，才拿它們試。
@@ -193,12 +235,10 @@ def make_many(svc: Service, prompts: list[str], say=print, out_dir: Path = IMG, 
     - 一個帳號沒給圖（例如描述被拒絕）：那一張換別的帳號畫，這個帳號照樣畫別張。
     - 每張畫在自己的暫存資料夾（img 裡的 .drawing-…），畫好才搬進 img：同時畫的檔案不會被算到別張去。
     回傳 (結束代碼, 新檔案)：0＝全部畫好、2＝畫好一部分、1＝一張都沒有。只有一張就跟 make 一樣。"""
-    if len(prompts) == 1:
-        return make(svc, prompts[0], say, out_dir, retry, job, step)
+    if len(prompts) == 1 or job == "transcribe":
+        return make(svc, prompts[0], say, out_dir, retry, job, step, files)
     video = job == "video"
-    if video and not svc.makes_video:
-        say(f"{svc.name} 不能做影片（可以做影片的：{'、'.join(s.name for s in SERVICES if s.makes_video)}）")
-        step("unsupported")
+    if _unsupported(svc, job, say, step):
         return 1, []
     spent_key = f"{svc.key}:video" if video else svc.key
     unit, made, missed = ("支", "做好了", "沒做出來") if video else ("張", "畫好了", "沒畫出來")
@@ -224,7 +264,7 @@ def make_many(svc: Service, prompts: list[str], say=print, out_dir: Path = IMG, 
     tried_any = False
     quiet, svc.quiet = svc.quiet, True  # 工具的原始回覆不印（好幾個帳號同時在畫，印出來會混在一起）
     try:
-        tried_any = _schedule(svc, pieces, out_dir, video, spent_key, say_, step_)
+        tried_any = _schedule(svc, pieces, out_dir, job, spent_key, say_, step_, files)
         failed = [p for p in pieces if not p.files]
         if failed and retry and any(p.tool_trouble for p in failed):
             tool = updater.after_failure(svc.key, say)
@@ -233,34 +273,36 @@ def make_many(svc: Service, prompts: list[str], say=print, out_dir: Path = IMG, 
                 for p in failed:
                     p.tried.clear()
                     p.tool_trouble = False
-                _schedule(svc, failed, out_dir, video, spent_key, say_, step_)
+                _schedule(svc, failed, out_dir, job, spent_key, say_, step_, files)
             elif tool and out_dir == IMG:  # 新版的 Python 套件要重開程式才會載入：用新版重跑沒畫好的那幾張
                 say(f"用新版再{'做' if video else '畫'}一次{missed}的…")
                 before = set(out_dir.iterdir())
-                again = [word for p in failed for word in ("--and", p.prompt)][1:]
-                code = updater.rerun([job, "--via", svc.key, *again])
+                code = updater.rerun(_again_args(svc, job, [p.prompt for p in failed], files))
                 extra = sorted(set(out_dir.iterdir()) - before)
                 done = [f for p in pieces for f in p.files] + extra
                 return (0 if code == 0 else 2 if done else 1), done
     finally:
         svc.quiet = quiet
-    files = [f for p in pieces for f in p.files]
+    made_files = [f for p in pieces for f in p.files]
     failed = [p for p in pieces if not p.files]
-    if files:
+    if made_files:
         say(f"\n{len(pieces)} {unit}都{made}：" if not failed else
             f"\n{made} {len(pieces) - len(failed)} {unit}（共 {len(pieces)} {unit}）：")
-        for path in files:
+        for path in made_files:
             say(f"  {path}")
     for p in failed:
         say(f"第 {p.index} {unit}{missed}：{p.why or '沒有帳號可以用'}")
-    if not files:
-        _give_up(svc, video, tried_any, say, step)
+    if not made_files:
+        _give_up(svc, job, tried_any, say, step)
         return 1, []
-    return (2 if failed else 0), files
+    return (2 if failed else 0), made_files
 
 
-def _schedule(svc: Service, pieces: list[Piece], out_dir: Path, video: bool, spent_key: str, say, step) -> bool:
-    """把 pieces 分給帳號畫（每個帳號一次一張），全部畫好或放棄才回來。有用到哪個帳號就回 True"""
+def _schedule(svc: Service, pieces: list[Piece], out_dir: Path, job: str, spent_key: str, say, step,
+              files: list[Path] | None = None) -> bool:
+    """把 pieces 分給帳號畫（每個帳號一次一張），全部畫好或放棄才回來。有用到哪個帳號就回 True。
+    files：每一張都附上的參考圖"""
+    video = job == "video"
     unit = "支" if video else "張"
     cond = threading.Condition()
     busy: set[int] = set()   # 正在畫的帳號
@@ -290,7 +332,7 @@ def _schedule(svc: Service, pieces: list[Piece], out_dir: Path, video: bool, spe
             step("start", n, piece.index)
             try:
                 with _working(svc, n, lambda msg: say(tag + msg)):
-                    result = (svc.video if video else svc.draw)(n, piece.prompt, tmp, lambda msg: say(tag + msg))
+                    result = _do(svc, job, n, piece.prompt, tmp, lambda msg: say(tag + msg), files)
             except NotReady as e:
                 if isinstance(e, NotLoggedIn):
                     record_login(svc.key, n, False)

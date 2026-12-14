@@ -297,7 +297,27 @@ class MuseCli(Tool):
             return "unknown", f"{type(e).__name__}: {e}"
         if version and SIMULATE == "fail-test":
             return "bad", "（模擬試用沒過）"
+        self._check_upload(version)
         return {"ok": "ok", "no_login": "unknown"}.get(c.status, "bad"), c.detail
+
+    @staticmethod
+    def _check_upload(version: str | None) -> None:
+        """附檔案（muse_upload.py，用到 muse-cli 的內部函式）在這一版能不能用：只記在 update.log，不擋更新
+        （畫圖比較重要；附檔案不能用時，逐字稿會改用 Gemini）"""
+        from services.muse import UPLOADER, muse_python
+        try:
+            if version:
+                uv = find_uv()
+                if not uv:
+                    return
+                cmd = [uv, "tool", "run", "-q", "--from", f"muse-cli=={version}", "python"]
+            else:
+                cmd = [muse_python()]
+        except SystemExit:
+            return
+        code, out = _run([*cmd, "-I", "-X", "utf8", str(UPLOADER), "check"], TEST_TIMEOUT)
+        if code != 0:
+            log(f"muse-cli {version or '目前的版本'}：附檔案不能用（逐字稿、參考圖會改用 Gemini）：{out.strip()[-300:]}")
 
     def switch(self, new: str, old: str) -> tuple[str, str]:
         uv = find_uv()

@@ -28,10 +28,12 @@ class Result:
     """用一個帳號做一次的結果。
     status：ok＝成功；limit＝額度用完（換下一個帳號、記下用完）；fail＝其他失敗（換下一個帳號）
     message：要印給使用者看的一句話（已經帶好「Muse 帳號 2：」這類前綴），沒有就不印
+    final：換別的帳號也一樣（例如錄音太長，這個服務轉不了）：不用再試這個服務的其他帳號
     """
     status: str
     files: list[Path] = field(default_factory=list)
     message: str = ""
+    final: bool = False
 
 
 @dataclass
@@ -64,8 +66,9 @@ class Service:
     def check(self, account: int, say=print) -> Check:
         raise NotImplementedError
 
-    def draw(self, account: int, prompt: str, out_dir: Path, say) -> Result:
-        """用這個帳號畫一張。開始畫的時候自己 say「＿＿ 畫圖中，＿＿…」；不能用時丟 NotReady。"""
+    def draw(self, account: int, prompt: str, out_dir: Path, say, images: list[Path] | None = None) -> Result:
+        """用這個帳號畫一張。開始畫的時候自己 say「＿＿ 畫圖中，＿＿…」；不能用時丟 NotReady。
+        images：參考圖（#24，使用者附的圖片檔），沒有就是 None。"""
         raise NotImplementedError
 
     def video(self, account: int, prompt: str, out_dir: Path, say) -> Result:
@@ -75,6 +78,20 @@ class Service:
     @property
     def makes_video(self) -> bool:
         return type(self).video is not Service.video
+
+    transcribe_wait = "錄音越長要等越久"
+    transcribe_rank = 9  # kit transcribe 沒指定服務時，照這個順序試（小的先）
+    transcribe_long = False  # 長錄音切成一段一段（大約 20 分鐘）轉的時候，拿不拿來轉（聽得了 20 分鐘的才拿）
+
+    def transcribe(self, account: int, audio: Path, note: str, out_dir: Path, say) -> Result:
+        """用這個帳號把錄音轉成逐字稿（#23），存成 out_dir 裡跟錄音同名的 .txt（放在 Result.files）。
+        note 是使用者另外的要求（沒有就是空字串）。開始時自己 say「＿＿ 轉逐字稿中…」。不能做丟 Unsupported。
+        寫完但可能不完整時，Result 照樣是 ok，message 說明哪裡可能不完整。"""
+        raise Unsupported
+
+    @property
+    def makes_transcript(self) -> bool:
+        return type(self).transcribe is not Service.transcribe
 
     def usage(self, account: int) -> dict:
         """這個帳號的剩餘額度。格式（存檔、kit status --json、視窗程式都用這個）：
@@ -90,6 +107,9 @@ class Service:
     def all_failed_video_text(self) -> str:
         return (f"每個 {self.name} 帳號都沒有做出影片：可能是今天的影片額度用完了、這個帳號的方案不能做影片，"
                 "或描述被拒絕（真人、品牌）。")
+
+    def all_failed_transcript_text(self) -> str:
+        return f"每個 {self.name} 帳號都沒有轉出逐字稿：可能是額度用完了，或錄音太長、格式不支援。"
 
     def no_account_text(self) -> str:
         return f"{self.name} 沒有可以用的帳號：{login_hint()}"

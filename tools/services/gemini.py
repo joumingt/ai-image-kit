@@ -13,6 +13,7 @@ import tempfile
 import time
 from pathlib import Path
 
+import transcript
 from accounts import login_hint, looks_like_limit, save_usage
 from chrome_login import LoginError, download_with_chrome, fetch_with_chrome, read_cookies
 
@@ -157,10 +158,11 @@ class Gemini(Service):
             return Check("no_login", str(e))
         return Check("ok")
 
-    def draw(self, account: int, prompt: str, out_dir: Path, say) -> Result:
-        return asyncio.run(self._draw(account, prompt, out_dir, say))
+    def draw(self, account: int, prompt: str, out_dir: Path, say, images: list[Path] | None = None) -> Result:
+        return asyncio.run(self._draw(account, prompt, out_dir, say, images))
 
-    async def _draw(self, account: int, prompt: str, out_dir: Path, say) -> Result:
+    async def _draw(self, account: int, prompt: str, out_dir: Path, say, images: list[Path] | None = None) -> Result:
+        """images：參考圖（#24），跟描述一起傳給 Gemini"""
         from gemini_webapi.exceptions import TemporarilyBlockedError, UsageLimitExceededError
 
         label = self.label(account)
@@ -169,7 +171,11 @@ class Gemini(Service):
         try:
             say(f"{label} 畫圖中，{self.draw_wait}…")
             try:
-                resp = await client.generate_content(f"請生成一張圖片：{prompt}")
+                if images:
+                    resp = await client.generate_content(f"請參考附上的圖片，生成一張圖片：{prompt}",
+                                                         files=[str(f) for f in images])
+                else:
+                    resp = await client.generate_content(f"請生成一張圖片：{prompt}")
             except UsageLimitExceededError:
                 return Result("limit", message=f"{label}：今天的額度用完了，換下一個帳號")
             except TemporarilyBlockedError:
@@ -227,6 +233,77 @@ class Gemini(Service):
             return Result("ok", [saved])
         finally:
             await client.close()
+
+    # 2026-12 實測：3 小時 85 MB 的 M4A 第一段 97 秒、10 分鐘的 28 秒；接著寫一段 20～30 秒。
+    # 偶爾一個請求會一直沒有回應：每一段限時，逾時就當作出錯（有寫好的先存起來）
+    transcribe_wait = "大約要等一兩分鐘"
+    transcribe_rank = 1  # 真的聽錄音（Muse 只能轉很短的），先用它
+    transcribe_long = True  # 長錄音切成 20 分鐘一段，一段一段給它轉
+    FIRST_ROUND = 600   # 第一段（上傳錄音、聽完、開始寫）最多等幾秒
+    NEXT_ROUND = 300    # 接著寫的每一段最多等幾秒
+
+    def transcribe(self, account: int, audio: Path, note: str, out_dir: Path, say) -> Result:
+        return asyncio.run(self._transcribe(account, audio, note, out_dir, say))
+
+    async def _transcribe(self, account: int, audio: Path, note: str, out_dir: Path, say) -> Result:
+        """Gemini 的逐字稿（#23）：用臨時對話（錄音和逐字稿不留在 Gemini 的紀錄裡），
+        第一次附上錄音，沒寫完（transcript.finished）就在同一個對話請它接著寫。"""
+        from gemini_webapi.exceptions import TemporarilyBlockedError, UsageLimitExceededError
+
+        label = self.label(account)
+        client = await open_client(account)
+        client.timeout = self.FIRST_ROUND        # 長錄音要上傳、要聽：預設 450 秒可能不夠
+        client.watchdog_timeout = 180            # 開始回覆前可能很久沒有資料（預設 120 秒）
+        remember_usage(client, account)
+        parts: list[str] = []
+        done = False
+        try:
+            say(f"{label} 轉逐字稿中（{audio.stat().st_size / 1e6:.0f} MB），{self.transcribe_wait}…")
+            chat = client.start_chat()
+            for round_ in range(1, transcript.MAX_ROUNDS + 1):
+                try:
+                    if round_ == 1:
+                        ask = chat.send_message(transcript.first_prompt(note), files=[str(audio)], temporary=True)
+                    else:
+                        say(f"{label}：還沒寫完，請它接著寫（第 {round_} 段）…")
+                        ask = chat.send_message(transcript.more_prompt(parts[-1]), temporary=True)
+                    resp = await asyncio.wait_for(ask, self.FIRST_ROUND if round_ == 1 else self.NEXT_ROUND)
+                except UsageLimitExceededError:
+                    if parts:
+                        break
+                    return Result("limit", message=f"{label}：今天的額度用完了，換下一個帳號")
+                except TemporarilyBlockedError:
+                    if parts:
+                        break
+                    return Result("fail", message=f"{label}：Google 暫時擋住太多次的請求，換下一個帳號")
+                except Exception as e:  # noqa: BLE001  逾時、網路斷了…
+                    if parts:  # 寫到一半斷掉：先把寫好的存起來
+                        break
+                    why = "等太久沒有回應" if isinstance(e, asyncio.TimeoutError) else f"出錯了（{type(e).__name__}）"
+                    return Result("fail", message=f"{label}：{why}，換下一個帳號")
+                text = (resp.text or "").strip()
+                if round_ > 1 and transcript.nothing_more(text):  # 「已經寫完了」
+                    done = True
+                    break
+                if not text:
+                    break
+                if round_ == 1 and looks_like_limit(text) and len(text) < 300:
+                    return Result("limit", message="看起來是額度用完了，換下一個帳號")
+                if round_ == 1 and transcript.not_a_transcript(text):  # 例如「目前沒有看到附加的錄音檔」
+                    return Result("fail", message=f"{label}：回的不是逐字稿（{text[:80]}），換下一個帳號試試")
+                parts.append(text)
+                if transcript.finished(text):
+                    done = True
+                    break
+            if not parts:
+                return Result("fail", message=f"{label}：沒有回逐字稿，換下一個帳號試試")
+            path = transcript.save(audio, transcript.join(parts), out_dir)
+            return Result("ok", [path], "" if done else transcript.incomplete_note(label, len(parts)))
+        finally:
+            await client.close()
+
+    def all_failed_transcript_text(self) -> str:
+        return "每個 Gemini 帳號都沒有轉出逐字稿：可能是額度用完了，或錄音太長、格式不支援。"
 
     def usage(self, account: int) -> dict:
         async def run():

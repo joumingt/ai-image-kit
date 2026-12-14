@@ -6,6 +6,7 @@
 - **不用申請 API**、不用 API 金鑰：用的是你在網頁上登入的帳號，跟你自己打開網頁畫圖一樣。
 - **不用寫程式、不用點任何程式檔**：下載、安裝、登入都由 AI 幫你做，你只要照它說的登入、按「允許」。
 - **不會動到你平常用的 Chrome**：另外開一個專門給 AI 用的 Chrome 身分。
+- **也能附參考圖畫、把錄音轉成逐字稿**：「照這張圖的風格畫…」「把這個會議錄音轉成逐字稿」（[看說明](#附參考圖畫)）。
 - **也有視窗可以點**：設定好之後，桌面會多一個「**AI 畫圖**」圖示，不用打字也能畫圖、做影片、看每個帳號還剩多少（[看說明](#不想打字點桌面的ai-畫圖圖示)）。
 
 ![「AI 畫圖」視窗：寫描述、選形狀和張數，右邊是每個帳號還剩多少](docs/截圖/視窗-畫圖.png)
@@ -147,6 +148,7 @@ AI 會照 `AGENTS.md` 一步一步做，每一步都會跟你說結果：
 1. 在懶人包的資料夾跟 AI 說「**讓別的專案也能用懶人包畫圖**」。它會幫這台電腦的 Claude Code、OpenCode 接上懶人包（技術上叫 MCP）。
 2. 把開著的 Claude Code／OpenCode 關掉再開。
 3. 之後在任何專案說「**用懶人包畫一張…，放到這個專案的 images 資料夾**」就可以了。換帳號、額度都跟在懶人包裡一樣。
+   也可以說「**用懶人包把 C:\錄音\週會.m4a 轉成逐字稿**」。
 
 ### 會自己更新嗎？怎麼看版本？
 
@@ -175,6 +177,24 @@ AI 會照 `AGENTS.md` 一步一步做，每一步都會跟你說結果：
 - Muse 免費方案也能做，一支大約用掉每週額度的 2%（跟畫圖算在一起）。
 - Gemini 要說「用 Gemini 做影片」。Gemini 的影片另外算次數：Google 說 Pro 方案一天 3 支，免費方案很少或沒有。
 
+### 附參考圖畫
+
+跟 AI 說「**照 C:\圖\草稿.png 的構圖，畫成水彩風格**」。它會把圖附上一起傳（最多 4 張），Muse、Gemini 都可以。
+
+### 錄音轉逐字稿
+
+跟 AI 說「**把 C:\錄音\週會.m4a 轉成逐字稿**」（m4a、mp3、wav… 都可以，最多 500 MB）。
+
+- 逐字稿存在**錄音旁邊**，同名的 `.txt`：分說話的人（「說話者 1：」）。
+- 用的是 **Gemini**（它真的會聽錄音、分得出誰在說話）。25 分鐘以內的錄音大約等一兩分鐘。
+- 更長的錄音（例如 3 小時的會議）會先**切成 20 分鐘一段**，一段一段轉再接起來：整個丟給 Gemini 的話，它只寫得完前面一部分。
+  一小時大約要等 2 到 5 分鐘（3 小時的會議大約 7 到 13 分鐘）。每一段前面有一行「──── 00:19:04 ～ 00:38:07 ────」標出時間；說話者的編號是一段一段編的，不同段的「說話者 1」不一定是同一個人。
+  第一次轉長錄音，會先下載切錄音的工具（PyAV），要多等一下。
+- Gemini 的逐字稿每次轉都不太一樣，偶爾寫得比較簡略、或漏掉一小段。很重要的會議可以轉兩次比對。
+- Muse 只能轉幾分鐘內的短錄音（它先用很小的語音辨識轉文字，錄音一長就逾時），Gemini 都不行時才用它。
+- 錄音會上傳到你自己的 Muse／Gemini 帳號：Muse 轉完會把錄音從 Muse 刪掉；Gemini 用「臨時對話」，不會留在紀錄裡。公司機密的錄音請自己斟酌。
+- 知道說話的人是誰、有專有名詞的話，可以一起說：「說話的是王經理和陳小姐」。
+
 ### 不想用 AI，自己下指令也可以
 
 在 `C:\ai-image-kit` 打開 PowerShell：
@@ -186,6 +206,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/kit.ps1 check
 powershell -NoProfile -ExecutionPolicy Bypass -File tools/kit.ps1 draw "一隻橘貓趴在窗邊曬太陽，溫暖寫實，橫式 16:9"
 powershell -NoProfile -ExecutionPolicy Bypass -File tools/kit.ps1 gemini "一隻橘貓趴在窗邊曬太陽，溫暖寫實，橫式 16:9"
 powershell -NoProfile -ExecutionPolicy Bypass -File tools/kit.ps1 video "一隻柴犬在海邊沙灘上奔跑，夕陽，寫實，橫式 16:9"
+powershell -NoProfile -ExecutionPolicy Bypass -File tools/kit.ps1 draw --image "C:\圖\草稿.png" "照這張的構圖，畫成水彩風格"
+powershell -NoProfile -ExecutionPolicy Bypass -File tools/kit.ps1 transcribe "C:\錄音\週會.m4a"
 ```
 
 ### 描述怎麼寫比較好
@@ -239,7 +261,10 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/kit.ps1 video "一隻�
 | `tools/accounts.py` | 有哪些帳號、各還剩多少、哪個帳號用完了到什麼時候恢復（記在 `.ai-chrome-state.json`，只有帳號編號、名字、數字和時間，沒有登入資料）；移除帳號時把專用 Chrome 身分丟到資源回收筒 |
 | `tools/runner.py` | 畫圖時挑帳號：有剩的輪流用（順序規則在 `tools/accounts.py` 的 `account_order`）；額度用完、或沒給圖，就換下一個 |
 | `tools/status.py` | `kit status`：每個帳號還剩多少。Muse 是在背景打開 Muse 網頁的「訂閱」頁讀「已使用 N%」；Gemini 是登入時 Gemini 本來就會回傳用量 |
-| `tools/services/` | 一個服務一個檔案。`muse.py`：把登入狀態交給 muse-cli 叫 Muse 畫圖、做影片（muse-cli 一定要從檔案讀 cookie，所以每次開一個暫存資料夾給它，**跑完整個刪掉**）；`gemini.py`：把登入狀態交給 gemini-webapi 叫 Gemini 畫圖、做影片（Google 不讓別的程式直接下載畫好的圖和影片，所以改用那個帳號的專用 Chrome 去拿） |
+| `tools/services/` | 一個服務一個檔案。`muse.py`：把登入狀態交給 muse-cli 叫 Muse 畫圖、做影片、轉逐字稿（muse-cli 一定要從檔案讀 cookie，所以每次開一個暫存資料夾給它，**跑完整個刪掉**）；`gemini.py`：把登入狀態交給 gemini-webapi 叫 Gemini 畫圖、做影片、轉逐字稿（Google 不讓別的程式直接下載畫好的圖和影片，所以改用那個帳號的專用 Chrome 去拿） |
+| `tools/muse_upload.py` | muse-cli 只能傳文字：這支照 Muse 網頁的做法，把錄音、參考圖附在訊息裡（大的檔案先傳到你那個 Muse 帳號的空間，轉完就刪掉）。用到 muse-cli 的內部函式，自動更新時會檢查新版還能不能用 |
+| `tools/transcript.py` | 逐字稿：請 AI 怎麼寫（說話的人、時間）、沒寫完就請它接著寫、很長的錄音一段一段轉再接起來、存成錄音旁邊的 `.txt` |
+| `tools/audio_split.py` | 把很長的錄音切成 20 分鐘一段（用 PyAV，第一次用到時 uv 會下載；盡量直接搬資料不重新編碼，3 小時的錄音幾秒鐘就切好）。切出來的檔案放在暫存資料夾，轉完就刪掉 |
 | `tools/updater.py` | 自動更新。懶人包自己：每天看一次這個 repo 的 Releases，有新版就下載、比對 SHA-256、解壓縮到暫存資料夾試跑，過了才換（先備份，換完不能跑就換回來；不碰 `img`）。畫圖工具：每天最多看一次 PyPI，有新版先用 uv 暫時下載來試（不花額度的檢查），能用才換、換不上去就裝回原本的版本。紀錄在 `%USERPROFILE%\.ai-image-kit\` |
 | `VERSION`、`.github/workflows/release.yml` | 懶人包的版本。推 `v` 開頭的 tag 時，GitHub 自動打包 `ai-image-kit.zip` 和它的 SHA-256 發到 Releases；使用者的懶人包從這裡下載、比對 SHA-256、試跑過才換 |
 | `tools/locks.py` | 好幾個程式同時跑時（例如背景更新和畫圖、視窗和 AI 的指令）排隊用同一個 Chrome 身分、同一個帳號、同一個紀錄檔 |

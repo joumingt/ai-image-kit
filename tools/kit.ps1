@@ -10,6 +10,9 @@
 #   draw "描述"      叫 Muse 畫一張圖（有好幾個帳號時，額度用完或沒給圖自動換下一個）
 #   draw --count 4 "描述"  一次畫好幾張，分給不同帳號同時畫（不同描述用 --and 隔開，最多 10 張）
 #   gemini "描述"    叫 Gemini 畫一張圖（同上）
+#   draw --image 圖檔 "描述"  附上參考圖畫（可以給好幾個 --image，最多 4 張；gemini 也可以）
+#   transcribe "錄音檔" [另外的要求]  把錄音（m4a、mp3、wav…）轉成逐字稿，存成錄音旁邊同名的 .txt（很長的切成 20 分鐘一段轉）
+#                    （先用 Gemini，都沒轉出來再換 Muse；--via muse 指定服務；錄音越長要等越久）
 #   video "描述"     做一段影片（存在 img，一支大約要 1 到 3 分鐘）；video --via muse "描述" 指定服務
 #   open [檔案]      打開一張圖（沒給檔名就打開 img 裡最新的那張）
 #   muse [--account N] <其他指令>  muse-cli 的其他功能（例如 muse history --limit 3）
@@ -202,12 +205,13 @@ switch ($Cmd) {
   "draw" { Invoke-Kit (@("draw") + $Rest) }
   "gemini" { Invoke-Kit (@("draw", "--via", "gemini") + $Rest) }
   "video" { Invoke-Kit (@("video") + $Rest) }
+  "transcribe" { Invoke-Kit (@("transcribe") + $Rest) }
   "muse" { Invoke-Kit (@("muse") + $Rest) }
   "update" { Invoke-Kit (@("update") + $Rest) }
   "version" { Invoke-Kit @("version") }
   "mcp" { Invoke-Kit (@("mcp") + $Rest) }
   default {
-    Write-Output "用法：powershell -NoProfile -ExecutionPolicy Bypass -File tools/kit.ps1 <setup|login [N|new]|check|status|accounts|draw|gemini|video|open|muse|update|version|doctor|app|shortcut|mcp> [參數]"
+    Write-Output "用法：powershell -NoProfile -ExecutionPolicy Bypass -File tools/kit.ps1 <setup|login [N|new]|check|status|accounts|draw|gemini|video|transcribe|open|muse|update|version|doctor|app|shortcut|mcp> [參數]"
     exit 0
   }
 }

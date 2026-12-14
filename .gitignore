@@ -2,3 +2,4 @@ img/*
 !img/.gitkeep
 __pycache__/
 docs/設計稿/_截圖檢查/
+temp/
