@@ -2,7 +2,7 @@
 
 用法：
   python tools/design/add_board.py n18_settings ui "#15 設定"
-  （主題 id 見 canvas.json 的 pages：draw、video、accounts、login、empty、errors、ui）
+  （主題 id 見 canvas.json 的 pages：draw、video、transcribe、accounts、lang、login、empty、errors、ui）
 已經登記過的只更新標題與大小。大小照稿子裡的 $preview（沒寫就當 1140×1000）。
 """
 import json

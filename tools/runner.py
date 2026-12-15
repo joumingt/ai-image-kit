@@ -177,7 +177,8 @@ def make(svc: Service, prompt: str, say=print, out_dir: Path = IMG, retry: bool 
             step("skip", n)
             continue
         tried = True
-        step(result.status, n)
+        # 逐字稿做好了、但要提醒（寫了很多次還沒寫完）：給程式看的進度也標出來（視窗用）
+        step(result.status, n, **({"incomplete": True} if job == "transcribe" and result.status == "ok" and result.message else {}))
         if result.status == "ok":
             mark_used(svc.key, n, spent_key)
             if announce:

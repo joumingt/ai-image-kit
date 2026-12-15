@@ -9,6 +9,7 @@
 """
 import asyncio
 import base64
+import io
 import json
 import math
 import os
@@ -668,6 +669,24 @@ class TranscribePartsTest(unittest.TestCase):
         self.assertEqual(self.run_parts({1, 2, 3}), 1)
         self.assertFalse((self.folder / "meeting.txt").exists())
 
+    def test_window_events_and_recent_list(self):
+        """視窗（#25）要的進度：幾段、每段好了沒、先存在哪裡；「最近的逐字稿」記下少了哪幾段"""
+        out = io.StringIO()
+        with mock.patch.object(kit, "EVENTS", out):
+            self.assertEqual(self.run_parts({2}), 2)
+        events = [json.loads(line) for line in out.getvalue().splitlines()]
+        self.assertEqual(events[0], {"parts": [{"start": 0.0, "length": 1200.0}, {"start": 1200.0, "length": 1200.0},
+                                               {"start": 2400.0, "length": 1200.0}], "duration": 3600.0})
+        self.assertEqual([(e["part_done"], e["ok"]) for e in events if "part_done" in e], [(1, True), (2, False), (3, True)])
+        saved = [e["saved"] for e in events if "saved" in e]
+        self.assertEqual(saved, [str(self.folder / "meeting.txt")])  # 只說一次（之後同一個檔案再寫）
+        self.assertEqual(events[-1], {"done": 2, "files": saved})
+        item = transcript.load_history()[0]
+        self.assertEqual(Path(item["path"]), self.folder / "meeting.txt")
+        self.assertEqual((item["parts"], item["missing"], item["pending"]), (3, [2], 0))
+        self.assertGreater(item["chars"], 0)
+
+
     def test_long_recordings_are_split_before_asking(self):
         with mock.patch.object(transcript, "split_audio", return_value=(3600.0, self.parts, "")), \
                 mock.patch.object(kit, "_transcribe_parts", return_value=0) as parts:
@@ -687,6 +706,30 @@ class TranscribePartsTest(unittest.TestCase):
         with mock.patch.object(transcript, "split_audio") as split, mock.patch.object(kit, "_make", return_value=0):
             self.assertEqual(kit.cmd_transcribe(["--via", "muse", str(self.audio)]), 0)
         split.assert_not_called()
+
+
+class HistoryTest(unittest.TestCase):
+    """「最近的逐字稿」（transcripts.json）：同一份只留一筆、最新的在前面、最多 HISTORY_MAX 筆"""
+
+    def test_newest_first_and_no_duplicates(self):
+        folder = Path(tempfile.mkdtemp(prefix="kit-history-"))
+        self.addCleanup(shutil.rmtree, folder, ignore_errors=True)
+        with mock.patch.object(transcript, "HOME", folder / "home"), \
+                mock.patch.object(transcript, "HISTORY", folder / "home" / "transcripts.json"):
+            self.assertEqual(transcript.load_history(), [])
+            a, b = folder / "a.txt", folder / "b.txt"
+            a.write_text("說話者 1：好", encoding="utf-8-sig")
+            b.write_text("x", encoding="utf-8-sig")
+            transcript.remember(a, folder / "a.m4a")
+            transcript.remember(b, folder / "b.m4a", parts=3, missing=[2], pending=1)
+            transcript.remember(Path(str(a).upper()), folder / "a.m4a")  # 大小寫不同也是同一個檔案
+            items = transcript.load_history()
+            self.assertEqual([Path(i["path"]).name.lower() for i in items], ["a.txt", "b.txt"])
+            self.assertEqual(items[0]["chars"], len("說話者 1：好"))
+            self.assertEqual(items[1]["missing"], [2])
+            for k in range(transcript.HISTORY_MAX + 5):
+                transcript.remember(folder / f"n{k}.txt", folder / "n.m4a")
+            self.assertEqual(len(transcript.load_history()), transcript.HISTORY_MAX)
 
 
 def _have_av() -> bool:

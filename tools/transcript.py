@@ -16,6 +16,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+import time
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -193,6 +194,60 @@ def split_audio(audio: Path, folder: Path, every: float = SPLIT_EVERY, over: flo
         return None, [], f"讀不了這個錄音（{str(data['error'])[:200]}）"
     parts = [Part(Path(p["path"]), float(p["start"]), float(p["length"])) for p in data.get("parts") or []]
     return float(data.get("duration") or 0) or None, parts, ""
+
+
+def probe_duration(audio: Path, timeout: float = SPLIT_TIMEOUT) -> float | None:
+    """錄音有幾秒（audio_split.py --probe；第一次 uv 要先下載 PyAV）。讀不到回 None"""
+    uv = _uv()
+    if not uv:
+        return None
+    env = {k: v for k, v in os.environ.items() if k != "VIRTUAL_ENV"}
+    env.update(PYTHONIOENCODING="utf-8", PYTHONUTF8="1")
+    try:
+        r = subprocess.run([uv, "run", "-q", str(SPLITTER), "--probe", str(audio)], capture_output=True, text=True,
+                           encoding="utf-8", errors="replace", timeout=timeout, env=env, stdin=subprocess.DEVNULL,
+                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        lines = [line for line in (r.stdout or "").splitlines() if line.strip().startswith("{")]
+        return float(json.loads(lines[-1]).get("duration") or 0) or None
+    except (OSError, subprocess.TimeoutExpired, IndexError, ValueError, TypeError):
+        return None
+
+
+# ---------- 最近的逐字稿（視窗的「最近的逐字稿」用） ----------
+# 逐字稿存在各個錄音旁邊，視窗掃不到：kit 每轉好一份就記在這裡（只有路徑、時間、字數，沒有內容）。
+
+HOME = Path(os.environ.get("AI_KIT_HOME") or Path.home() / ".ai-image-kit")  # 跟 updater.DATA 一樣
+HISTORY = HOME / "transcripts.json"
+HISTORY_MAX = 30
+
+
+def _history_lock():
+    from locks import file_lock
+    return file_lock(HISTORY.with_suffix(".lock"), wait=5)
+
+
+def load_history() -> list[dict]:
+    try:
+        items = json.loads(HISTORY.read_text(encoding="utf-8")).get("items")
+        return [i for i in items if isinstance(i, dict) and isinstance(i.get("path"), str)] if isinstance(items, list) else []
+    except (OSError, ValueError, AttributeError):
+        return []
+
+
+def remember(path: Path, audio: Path, **info) -> None:
+    """記下（或更新）一份逐字稿：path、audio、at（時間）、chars（字數），info 是其他的（parts 幾段、missing 少了哪幾段）"""
+    try:
+        chars = len(path.read_text(encoding="utf-8-sig", errors="replace"))
+    except OSError:
+        chars = 0
+    entry = {"path": str(path), "audio": str(audio), "at": time.time(), "chars": chars, **info}
+    with _history_lock():
+        items = [i for i in load_history() if i["path"].lower() != str(path).lower()]
+        items.insert(0, entry)
+        HOME.mkdir(parents=True, exist_ok=True)
+        tmp = HISTORY.with_name(HISTORY.name + ".tmp")
+        tmp.write_text(json.dumps({"items": items[:HISTORY_MAX]}, ensure_ascii=False, indent=1), encoding="utf-8")
+        os.replace(tmp, HISTORY)
 
 
 def part_note(note: str, part: Part, before: str = "") -> str:

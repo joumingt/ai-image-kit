@@ -19,8 +19,16 @@
    "name": "做影片"
   },
   {
+   "id": "transcribe",
+   "name": "逐字稿"
+  },
+  {
    "id": "accounts",
    "name": "帳號與剩多少"
+  },
+  {
+   "id": "lang",
+   "name": "多國語系"
   },
   {
    "id": "login",
@@ -207,6 +215,46 @@
    "h": 1049,
    "title": "#16 一次畫好幾張：畫好了、沒畫出來的",
    "page": "draw"
+  },
+  "n20_transcribe.dc.html": {
+   "x": 0,
+   "y": 8271,
+   "w": 3460,
+   "h": 1103,
+   "title": "#25 逐字稿：選錄音、最近的逐字稿",
+   "page": "transcribe"
+  },
+  "n21_transcribing.dc.html": {
+   "x": 3540,
+   "y": 8271,
+   "w": 2300,
+   "h": 1076,
+   "title": "#25 逐字稿：轉逐字稿中（短的、長的錄音）",
+   "page": "transcribe"
+  },
+  "n22_transcript_done.dc.html": {
+   "x": 5920,
+   "y": 8271,
+   "w": 2300,
+   "h": 1050,
+   "title": "#25 逐字稿：轉好了（全部轉好、少了 1 段）",
+   "page": "transcribe"
+  },
+  "n23_transcribe_fail.dc.html": {
+   "x": 8300,
+   "y": 8271,
+   "w": 2300,
+   "h": 1048,
+   "title": "#25 逐字稿：沒轉出來、要停止嗎",
+   "page": "transcribe"
+  },
+  "n24_language.dc.html": {
+   "x": 0,
+   "y": 9574,
+   "w": 3460,
+   "h": 1100,
+   "title": "#26 換語言：選單、英文、日文",
+   "page": "lang"
   }
  },
  "order": [
@@ -230,7 +278,12 @@
   "n17_viewer.dc.html",
   "a_draw.dc.html",
   "n18_batch.dc.html",
-  "n19_batch_done.dc.html"
+  "n19_batch_done.dc.html",
+  "n20_transcribe.dc.html",
+  "n21_transcribing.dc.html",
+  "n22_transcript_done.dc.html",
+  "n23_transcribe_fail.dc.html",
+  "n24_language.dc.html"
  ],
  "notes": {},
  "designSystems": []

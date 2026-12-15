@@ -38,9 +38,9 @@ def run_kit(args: list[str], timeout: float) -> tuple[int, str, str]:
         return -1, "", f"{type(e).__name__}: {e}"
 
 
-def stream_kit(args: list[str], on_event, on_output=None) -> int | None:
-    """跑 kit.py draw|video（AI_KIT_EVENTS=1）：每個進度事件呼叫 on_event(dict)，其他輸出呼叫 on_output(一行字)。
-    回傳結束代碼；找不到 uv、跑不起來回 None（原因交給 on_output）。"""
+def stream_kit(args: list[str], on_event, on_output=None, on_start=None) -> int | None:
+    """跑 kit.py draw|video|transcribe（AI_KIT_EVENTS=1）：每個進度事件呼叫 on_event(dict)，其他輸出呼叫 on_output(一行字)。
+    on_start(程式)：開始跑了（要停掉它時用，見 stop_tree）。回傳結束代碼；找不到 uv、跑不起來回 None（原因交給 on_output）。"""
     out = on_output or (lambda text: None)
     cmd = kit_command(args)
     if not cmd:
@@ -52,6 +52,8 @@ def stream_kit(args: list[str], on_event, on_output=None) -> int | None:
     except OSError as e:
         out(f"{type(e).__name__}: {e}")
         return None
+    if on_start:
+        on_start(proc)
 
     def drain():
         for raw in proc.stderr:
@@ -73,3 +75,16 @@ def stream_kit(args: list[str], on_event, on_output=None) -> int | None:
     code = proc.wait()
     reader.join(timeout=5)
     return code
+
+
+def stop_tree(proc: subprocess.Popen) -> None:
+    """把 kit 的程式連同它開的程式（uv、python、muse-cli…）整個停掉。帳號的鎖檔 Windows 會自己放開"""
+    if proc.poll() is not None:
+        return
+    try:
+        subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)], capture_output=True, timeout=30,
+                       stdin=subprocess.DEVNULL, creationflags=NO_WINDOW)
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+    if proc.poll() is None:
+        proc.kill()

@@ -1,0 +1,144 @@
+<!doctype html><html lang='zh-Hant'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><meta name='robots' content='noindex,nofollow'><title>5 逐字稿・AI 畫圖懶人包 設計稿教科書</title><style>
+:root{--ink:#2B2620;--sub:#6E6359;--line:#E8E1D7;--bg:#FBF8F3;--cream:#F4EEE5;--surface:#FFFFFF;--brand:#C4502C;--brand-dark:#A8401F;
+--brand-soft:#FCEAE3;--teal:#1E7770;--teal-soft:#E2F2EF;--sun:#FFF5DB;--shadow:0 1px 2px rgba(60,40,20,.06),0 6px 22px rgba(60,40,20,.08)}
+*{box-sizing:border-box}
+body{margin:0;font-family:'Microsoft JhengHei UI','Microsoft JhengHei','PingFang TC','Noto Sans TC',sans-serif;color:var(--ink);background:var(--bg);line-height:1.7}
+a{color:var(--teal)}
+img.pic{mix-blend-mode:multiply}
+header.site{display:flex;align-items:center;gap:22px;min-height:64px;padding:8px 24px;background:var(--surface);border-bottom:1px solid var(--line)}
+header.site .brand{display:flex;align-items:center;gap:10px;color:var(--ink);text-decoration:none;white-space:nowrap}
+header.site .brand img{width:36px;height:36px;border-radius:10px}
+header.site .brand b{font-size:19px}
+header.site .brand span{font-size:13px;color:var(--sub);border:1px solid var(--line);border-radius:999px;padding:0 10px}
+header.site .switch{display:flex;gap:4px;padding:4px;background:#F1ECE4;border-radius:14px}
+header.site .switch a{padding:6px 18px;border-radius:10px;color:var(--sub);text-decoration:none;font-size:15px;font-weight:700;white-space:nowrap}
+header.site .switch a:hover{color:var(--ink)}
+header.site .switch a[aria-current]{background:var(--surface);color:var(--ink);box-shadow:0 1px 3px rgba(60,40,20,.14)}
+header.site .stat{margin-left:auto;font-size:13px;color:var(--sub);white-space:nowrap}
+footer.site{display:flex;align-items:center;justify-content:center;gap:10px;flex-wrap:wrap;padding:26px 16px 34px;color:var(--sub);font-size:13px;border-top:1px solid var(--line);background:var(--surface)}
+footer.site img{width:22px;height:22px;border-radius:6px}
+.tag{display:inline-block;flex:none;padding:0 9px;border:2px solid var(--ink);border-radius:999px;background:var(--brand-soft);font-size:13px;font-weight:700;line-height:1.5;white-space:nowrap}
+.pill{display:inline-block;padding:1px 10px;border-radius:999px;background:var(--teal-soft);color:var(--teal);font-size:13px;font-weight:700;white-space:nowrap}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:44px;padding:0 20px;border-radius:12px;border:2px solid var(--line);
+background:var(--surface);color:var(--ink);font:inherit;font-size:16px;font-weight:700;text-decoration:none;white-space:nowrap;cursor:pointer}
+.btn:hover{border-color:var(--teal);color:var(--teal)}
+.btn.primary{background:var(--brand);border-color:var(--brand);color:#fff;min-height:52px;padding:0 26px;font-size:17px}
+.btn.primary:hover{background:var(--brand-dark);border-color:var(--brand-dark);color:#fff}
+.btn.small{min-height:34px;padding:0 12px;font-size:14px;border-radius:10px}
+@media (max-width:760px){
+  header.site{flex-wrap:wrap;gap:10px 14px;padding:10px 14px}
+  header.site .brand span,header.site .stat{display:none}
+  header.site .switch{margin-left:auto}
+  header.site .switch a{padding:5px 12px;font-size:14px}
+  footer.site .dot{display:none}
+}
+
+main.book{max-width:1180px;margin:0 auto;padding:8px 24px 56px}
+.band{background:linear-gradient(180deg,var(--cream),var(--bg));border-bottom:1px solid var(--line)}
+.hero{display:grid;grid-template-columns:1.1fr .9fr;gap:36px;align-items:center;max-width:1180px;margin:0 auto;padding:40px 24px 28px}
+.eyebrow{color:var(--brand);font-weight:800;font-size:15px;letter-spacing:.1em}
+.hero h1{margin:6px 0 14px;font-size:clamp(30px,4.2vw,46px);line-height:1.25}
+.hero p{margin:0 0 18px;font-size:17px;color:var(--sub);max-width:560px}
+.facts{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 24px}
+.facts span{background:var(--surface);border:1px solid var(--line);border-radius:999px;padding:3px 14px;font-size:14px;color:var(--sub)}
+.facts b{color:var(--brand);font-size:18px;margin-right:3px}
+.go{display:flex;gap:12px;flex-wrap:wrap}
+.hero .art img{display:block;width:100%;max-width:440px;height:auto;margin:0 auto;border-radius:28px}
+h2.sec{display:flex;align-items:center;gap:10px;font-size:24px;margin:40px 0 4px}
+h2.sec::before{content:'';flex:none;width:8px;height:26px;border-radius:4px;background:var(--brand)}
+.lead{margin:0 0 16px;color:var(--sub)}
+.rules{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
+.rule{background:var(--surface);border:1px solid var(--line);border-radius:18px;padding:18px 20px;box-shadow:var(--shadow)}
+.rule .n{display:inline-grid;place-items:center;width:34px;height:34px;border-radius:50%;background:var(--brand-soft);color:var(--brand);font-weight:800}
+.rule b{display:block;font-size:18px;line-height:1.45;margin:10px 0 4px}
+.rule p{margin:0;color:var(--sub);font-size:15px}
+.more{display:inline-block;margin-top:14px;font-weight:700;text-decoration:none}
+.chapters{display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:16px;margin-top:16px}
+.chap{display:grid;grid-template-columns:96px 1fr;gap:16px;align-items:start;padding:16px;background:var(--surface);border:1px solid var(--line);
+border-radius:20px;color:inherit;text-decoration:none;box-shadow:var(--shadow);transition:transform .15s,border-color .15s}
+.chap:hover{transform:translateY(-2px);border-color:var(--teal)}
+.chap .art{display:grid;place-items:center;width:96px;height:96px;border-radius:16px;background:var(--cream)}
+.chap .art img{width:84px;height:84px}
+.chap .txt{min-width:0}
+.no{color:var(--brand);font-size:13px;font-weight:800;letter-spacing:.08em}
+.chap b{display:block;font-size:19px;line-height:1.35}
+.chap .meta{font-size:13px;color:var(--sub)}
+.chap ul{margin:8px 0 0;padding:0;list-style:none;font-size:14px;color:var(--sub)}
+.chap li{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.chap li::before{content:'·';margin-right:6px;color:var(--brand);font-weight:800}
+.chap.zero{background:var(--sun);border-color:#EFDDA6}
+.chap.zero .art{background:var(--surface)}
+.chead{background:var(--cream);border-bottom:1px solid var(--line)}
+.chead .in{display:flex;align-items:center;gap:20px;max-width:1180px;margin:0 auto;padding:22px 24px}
+.chead.narrow .in{max-width:820px}
+.chead .in>img{flex:none;width:112px;height:112px}
+.chead .grow{flex:1;min-width:0}
+.chead h1{margin:0;font-size:clamp(26px,3.4vw,36px);line-height:1.3}
+.chead .meta{color:var(--sub);font-size:15px}
+.crumb{font-size:14px;color:var(--sub)}
+.crumb a{color:var(--sub)}
+.trow{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:4px}
+.trow h1{flex:1;min-width:0;font-size:clamp(20px,2.8vw,28px)}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:18px;margin-top:26px}
+.card{display:flex;flex-direction:column;background:var(--surface);border:1px solid var(--line);border-radius:18px;overflow:hidden;
+color:inherit;text-decoration:none;box-shadow:var(--shadow);transition:transform .15s,border-color .15s}
+.card:hover{transform:translateY(-2px);border-color:var(--teal)}
+.thumb{position:relative;height:210px;overflow:hidden;background:var(--cream);border-bottom:1px solid var(--line)}
+.thumb iframe,.stage iframe{position:absolute;left:0;top:0;border:0;transform-origin:0 0}
+.thumb iframe{pointer-events:none}
+.card .cap{display:flex;align-items:flex-start;gap:8px;padding:12px 14px 14px;font-size:16px;font-weight:700;line-height:1.45}
+.stage{margin-top:22px;background:var(--cream);border:1px solid var(--line);border-radius:18px;overflow:auto;-webkit-overflow-scrolling:touch;box-shadow:var(--shadow)}
+.stage .inner{position:relative}
+.tip{color:var(--sub);font-size:14px;margin:10px 2px 0}
+.pager{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:36px}
+.pager a{display:flex;align-items:center;gap:12px;min-width:0;padding:12px 16px;background:var(--surface);border:1px solid var(--line);border-radius:16px;
+color:inherit;text-decoration:none;box-shadow:var(--shadow)}
+.pager a:hover{border-color:var(--teal)}
+.pager .next{justify-content:flex-end;text-align:right}
+.pager i{flex:none;font-style:normal;font-size:26px;color:var(--brand);font-weight:800}
+.pager img{flex:none;width:52px;height:52px}
+.pager .t{min-width:0}
+.pager small{display:block;color:var(--sub);font-size:13px}
+.pager b{display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-size:16px}
+.doc{max-width:820px;margin:0 auto;padding:24px 24px 56px;font-size:16.5px}
+.jump{background:var(--surface);border:1px solid var(--line);border-radius:18px;padding:12px 16px;box-shadow:var(--shadow)}
+.jump div{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:4px 0}
+.jump span{color:var(--sub);font-size:13px;font-weight:700;margin-right:4px}
+.jump a{padding:3px 14px;border:1px solid var(--line);border-radius:999px;background:var(--bg);color:var(--ink);font-size:14px;text-decoration:none}
+.jump a:hover{border-color:var(--teal);color:var(--teal)}
+.part{margin:56px 0 0;padding:10px 0;border-top:2px dashed var(--line);color:var(--brand);font-weight:800;letter-spacing:.08em}
+.doc h3{margin:40px 0 10px;padding-left:12px;border-left:6px solid var(--brand);font-size:22px;line-height:1.4;scroll-margin-top:16px}
+.doc h4{margin:26px 0 6px;color:var(--teal);font-size:18px}
+.doc table{display:block;overflow:auto;border-collapse:collapse;margin:10px 0}
+.doc td,.doc th{border:1px solid var(--line);padding:4px 8px;vertical-align:top}
+.doc code{background:#F1ECE4;border-radius:6px;padding:0 4px;font-size:.92em}
+.doc pre{overflow:auto;background:#F1ECE4;border-radius:12px;padding:12px 14px;line-height:1.5}
+.doc pre code{background:none;padding:0}
+.doc blockquote{margin:10px 0;padding:6px 12px;border-left:5px solid #D69A00;background:var(--sun)}
+@media (max-width:760px){
+  main.book{padding:4px 14px 40px}
+  .hero{grid-template-columns:1fr;gap:6px;padding:20px 16px 18px}
+  .hero .art{order:-1}
+  .hero .art img{max-width:230px}
+  .hero p{font-size:16px}
+  h2.sec{font-size:21px;margin-top:30px}
+  .rules{grid-template-columns:1fr;gap:12px}
+  .chapters{grid-template-columns:1fr;gap:12px}
+  .chap{grid-template-columns:72px 1fr;gap:12px;padding:12px}
+  .chap .art{width:72px;height:72px}
+  .chap .art img{width:62px;height:62px}
+  .chead .in{gap:12px;padding:16px 14px}
+  .chead .in>img{width:64px;height:64px}
+  .cards{grid-template-columns:1fr;margin-top:18px}
+  .pager{grid-template-columns:1fr}
+  .doc{padding:18px 14px 40px;font-size:16px}
+}
+</style></head><body><header class='site'><a class='brand' href='../設計稿.html'><img src='../素材/圖/app-icon.webp' alt=''><b>AI 畫圖懶人包</b><span>設計稿</span></a><nav class='switch' aria-label='切換'><a href='../設計稿.html'>設計稿總覽</a><a href='../book/index.html' aria-current='page'>教科書</a></nav><span class='stat'>25 張稿子 · 8 章</span></header><section class='chead'><div class='in'><img class='pic' src='../素材/圖/empty-transcripts.webp' alt=''><div class='grow'><div class='crumb'><a href='index.html'>目錄</a> › 第 5 章</div><h1>逐字稿</h1><div class='meta'>4 張稿子 · 新的在前 · 點一張看大圖</div></div></div></section><main class='book'><div class='cards'><a class='card' href='n23_transcribe_fail.html'><div class='thumb' data-w='2300' data-h='1048'><iframe loading='lazy' src='../板/n23_transcribe_fail.html' title='逐字稿：沒轉出來、要停止嗎' tabindex='-1'></iframe></div><div class='cap'><span class=tag>#25</span><span>逐字稿：沒轉出來、要停止嗎</span></div></a><a class='card' href='n22_transcript_done.html'><div class='thumb' data-w='2300' data-h='1050'><iframe loading='lazy' src='../板/n22_transcript_done.html' title='逐字稿：轉好了（全部轉好、少了 1 段）' tabindex='-1'></iframe></div><div class='cap'><span class=tag>#25</span><span>逐字稿：轉好了（全部轉好、少了 1 段）</span></div></a><a class='card' href='n21_transcribing.html'><div class='thumb' data-w='2300' data-h='1076'><iframe loading='lazy' src='../板/n21_transcribing.html' title='逐字稿：轉逐字稿中（短的、長的錄音）' tabindex='-1'></iframe></div><div class='cap'><span class=tag>#25</span><span>逐字稿：轉逐字稿中（短的、長的錄音）</span></div></a><a class='card' href='n20_transcribe.html'><div class='thumb' data-w='3460' data-h='1103'><iframe loading='lazy' src='../板/n20_transcribe.html' title='逐字稿：選錄音、最近的逐字稿' tabindex='-1'></iframe></div><div class='cap'><span class=tag>#25</span><span>逐字稿：選錄音、最近的逐字稿</span></div></a></div><nav class='pager'><a class='prev' href='video.html'><i>‹</i><img class='pic' src='../素材/圖/site-video.webp' alt=''><span class='t'><small>上一章 · 第 4 章</small><b>做影片</b></span></a><a class='next' href='accounts.html'><span class='t'><small>下一章 · 第 6 章</small><b>帳號與剩多少</b></span><img class='pic' src='../素材/圖/site-accounts.webp' alt=''><i>›</i></a></nav></main><footer class='site'><img src='../素材/圖/app-icon.webp' alt=''><span>AI 畫圖懶人包 設計稿</span><span class='dot'>·</span><span>稿子裡的帳號、用量都是示範用的；圖是 Muse 畫的</span></footer><script>
+function fitAll(){document.querySelectorAll('[data-w]').forEach(function(box){
+  var f=box.querySelector('iframe');var w=+box.dataset.w,h=+box.dataset.h;
+  var k=Math.min(1,box.clientWidth/w);if(box.dataset.min){k=Math.max(k,+box.dataset.min);}
+  f.style.width=w+'px';f.style.height=h+'px';f.style.transform='scale('+k+')';
+  var inner=box.querySelector('.inner');if(inner){inner.style.width=(w*k)+'px';inner.style.height=(h*k)+'px';}
+});}
+addEventListener('resize',fitAll);addEventListener('load',fitAll);fitAll();
+</script></body></html>

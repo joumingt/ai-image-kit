@@ -33,7 +33,7 @@ NOTES = DESIGN / "說明"
 TITLE = "AI 畫圖懶人包 設計稿教科書"
 P = "../"   # 從 book/ 回到 docs/設計稿/
 # 讀的順序：照使用者會走的路（第一次打開 → 新增帳號 → 畫圖 → 做影片 → 看剩多少），最後是出錯的時候
-ORDER = ["empty", "login", "draw", "video", "accounts", "errors", "ui"]
+ORDER = ["empty", "login", "draw", "video", "transcribe", "accounts", "lang", "errors", "ui"]
 # art-style.md 裡已經不用的段落（舊版畫風、紀錄）不放進教科書
 SKIP_SECTIONS = ("舊版", "紀錄")
 

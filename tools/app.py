@@ -8,11 +8,13 @@
 - 這支是一個只綁 127.0.0.1 的小網頁服務（別台電腦連不到、不會跳防火牆視窗、不用管理員權限），畫面在 tools/ui/。
 - 用 Chrome 的 App 模式打開（沒有網址列，看起來像一般的視窗），用它自己的 Chrome 身分
   （%USERPROFILE%\\.ai-image-kit\\app-chrome）：不碰帳號的專用身分（那些留給背景讀登入狀態），也不碰平常的 Chrome。
-- 讀剩多少、檢查登入都是跑 kit.py status --json --account N；畫圖、做影片是跑 kit.py draw|video --via 服務 "描述"
+- 讀剩多少、檢查登入都是跑 kit.py status --json --account N；畫圖、做影片是跑 kit.py draw|video --via 服務 "描述"，
+  逐字稿是跑 kit.py transcribe [--via 服務] "錄音檔" "另外的要求"（錄音用 Windows 自己的選檔案視窗選，逐字稿才能存在錄音旁邊）
   （AI_KIT_EVENTS=1：進度一行一個 JSON）。跟 AI 下的指令同一套程式（挑帳號、換帳號、記用完都一樣），也照自動更新試過的版本跑。
   同一個服務的同一個帳號一次只做一件事（runner.py 的帳號鎖），視窗開著時 AI 照樣可以 kit draw，會自己排隊。
 - 「自動」：先用第一個服務（跟 kit draw 一樣），每個帳號都沒做出來就換下一個有登入的服務（AGENTS.md 叫 AI 做的事）。
-- 視窗裡一次只做一件事（畫圖和做影片排隊）；做到一半關掉視窗，這支會等它做完才結束（檔案照樣存進 img）。
+- 視窗裡畫圖和做影片排隊、一次做一件；逐字稿另外排（轉一個長的會議要十分鐘，不要卡住畫圖；
+  同一個帳號一次只做一件事由 runner 的帳號鎖管）。做到一半關掉視窗，這支會等它做完才結束（檔案照樣存好）。
 - 只會開一個：已經開著時再點圖示，把原本的視窗帶到前面。視窗關掉，這支也跟著結束。
 - 別的網頁不能叫這個服務做事：只認 127.0.0.1 這個主機名稱、要有打開視窗時給的通行碼（cookie），
   要做事的請求還要是從這個視窗自己發出來的。
@@ -45,12 +47,13 @@ from urllib.parse import parse_qs, quote, unquote, urlsplit
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import status  # noqa: E402
+import transcript  # noqa: E402
 import updater  # noqa: E402
 from accounts import (MAX_ACCOUNTS, account_groups, accounts, disabled, display, enabled_accounts, in_use,  # noqa: E402
                       known_no_login, last_login, load_state, name_of, next_free, remaining, remove_account,
                       set_disabled, set_name, spent_until)
 from chrome_login import LoginError, chrome_policy_block, find_chrome, open_window  # noqa: E402
-from kitrun import NO_WINDOW, run_kit, stream_kit  # noqa: E402
+from kitrun import NO_WINDOW, run_kit, stop_tree, stream_kit  # noqa: E402
 from locks import file_lock  # noqa: E402
 from prompting import MAX_PROMPT, SHAPES, shape_prompt  # noqa: E402
 from services import SERVICES, get  # noqa: E402
@@ -87,7 +90,11 @@ JOB_WORDS = {
                        ("每個帳號都試過了，都沒有做出影片。"
                         "可能是今天的影片次數用完了、這個帳號的方案不能做影片，"
                         "或描述被拒絕（真實的人、品牌商標）。"))},
+    "transcribe": {"doing": "轉逐字稿中", "made": "轉出逐字稿",
+                   "fail": ("沒有轉出逐字稿", "每個帳號都試過了，都沒有轉出來。可能是額度用完了，或錄音的格式不支援。")},
 }
+TRANSCRIPTS = 8          # 「最近的逐字稿」最多幾個
+PREVIEW = 200_000        # 轉好的逐字稿畫面上最多放幾個字（複製、打開都是整份）
 MAX_COUNT = 4  # 視窗裡一次最多畫幾張（kit draw --count 最多 10，視窗只給 1～4）
 
 
@@ -166,6 +173,24 @@ def recent_works(now: float) -> dict:
     found.sort(reverse=True)
     items = [work_view(IMG / name, mtime, now) for mtime, name in found[:200]]
     return {"all": items[:WORKS], "video": [w for w in items if w["video"]][:WORKS]}
+
+
+def recent_transcripts() -> list[dict]:
+    """「最近的逐字稿」：kit 記下的（transcript.remember），檔案還在的最新幾個"""
+    out = []
+    for item in transcript.load_history():
+        path = Path(item["path"])
+        try:
+            if not path.is_file():
+                continue
+        except OSError:
+            continue
+        out.append({"path": str(path), "name": path.name, "folder": str(path.parent), "at": item.get("at") or 0,
+                    "chars": item.get("chars") or 0, "parts": item.get("parts") or 0,
+                    "missing": len(item.get("missing") or []), "pending": item.get("pending") or 0})
+        if len(out) >= TRANSCRIPTS:
+            break
+    return out
 
 
 def _reset_words(when: str) -> str:
@@ -255,6 +280,17 @@ class Job:
         self.final = ""                     # 最後怎麼了：failed／none／disabled／unsupported／crash
         self.tail: deque[str] = deque(maxlen=80)  # 程式的其他輸出（「詳細訊息」）
         self.quiet = False                  # runner 最後那句給指令列看的話不顯示
+        # 逐字稿（#25）：prompt 是另外的要求
+        self.audio: Path | None = None      # 錄音
+        self.duration: float | None = None  # 錄音有幾秒（讀到的話）
+        self.stage = ""                     # split：先看錄音多長、要不要切
+        self.parts: list[dict] = []         # 長錄音的每一段 {start, length, state: wait／now／ok／failed, account, via, since, took}
+        self.transcript: Path | None = None  # 逐字稿（長錄音轉好第一段就有）
+        self.chars = 0                      # 逐字稿幾個字（做完時讀一次）
+        self.incomplete = False             # 寫了很多次還沒寫到錄音結束
+        self.code: int | None = None        # kit 的結束代碼（0 都好了、2 少了幾段、1 沒有）
+        self.stopped = False                # 使用者按了停止
+        self.proc: subprocess.Popen | None = None
 
     @property
     def made(self) -> int:
@@ -274,8 +310,12 @@ class App:
         self.blocked: list[dict] | None = None   # kit doctor 找到的問題（有的話整個畫面顯示「被鎖住了」）
         self.pc_checking = False
         self.notices: list[str] = []
-        self.jobs: dict[str, Job | None] = {"draw": None, "video": None}
-        self.job_lock = threading.Lock()         # 一次只做一件事（同一個帳號同時送兩件給 Muse 會互相干擾）
+        self.jobs: dict[str, Job | None] = {"draw": None, "video": None, "transcribe": None}
+        self.job_lock = threading.Lock()         # 畫圖、做影片一次只做一件事（同一個帳號同時送兩件給 Muse 會互相干擾）
+        self.tr_lock = threading.Lock()          # 逐字稿另外排（帳號的鎖由 runner 管）
+        self.audio: dict | None = None           # 逐字稿分頁選好的錄音 {path, size, duration, probing}
+        self.audio_error = ""                    # 選的不是錄音、太大…
+        self.picking = False                     # 選檔案的視窗開著
         self.last_seen = time.time()
         self.bye_at = 0.0
         self.chrome: subprocess.Popen | None = None
@@ -384,13 +424,16 @@ class App:
                 "updated": ago_text(min(fresh), now) if fresh else "", "flow": flow,
                 "blocked": self.blocked, "pc_checking": self.pc_checking, "notices": notices,
                 "primary": SERVICES[0].name, "now": now,
-                "makers": {kind: [{"key": svc.key, "name": svc.name} for svc in self.makers(kind)] for kind in JOB_WORDS},
+                "makers": {kind: [{"key": svc.key, "name": svc.name, "long": bool(svc.transcribe_long)} for svc in self.makers(kind)]
+                           for kind in JOB_WORDS},
                 "usable": {svc.key: self.may_use(svc, state) for svc in SERVICES},
                 "hands": {svc.key: len(account_groups(svc.key)[0]) for svc in SERVICES},  # 能同時畫的帳號有幾個
                 "max_count": MAX_COUNT,
                 "outlook": self.outlook(state, now),
                 "jobs": {kind: self.job_view(j, state) if j else None for kind, j in jobs.items()},
-                "works": recent_works(now)}
+                "works": recent_works(now),
+                "audio": self.audio_view(), "audio_error": self.audio_error, "picking": self.picking,
+                "transcripts": recent_transcripts(), "split_over": transcript.SPLIT_OVER}
 
     def video_view(self, svc, n: int, info: dict, entry: dict, primary: bool, state: dict, now: float) -> dict:
         """「做影片」分頁的帳號卡片：影片用完的紀錄另外記（服務:video）"""
@@ -408,6 +451,8 @@ class App:
 
     @staticmethod
     def makers(kind: str) -> list:
+        if kind == "transcribe":  # 照 kit transcribe 試的順序（Gemini 先）
+            return sorted((svc for svc in SERVICES if svc.makes_transcript), key=lambda svc: svc.transcribe_rank)
         return [svc for svc in SERVICES if kind == "draw" or svc.makes_video]
 
     def may_use(self, svc, state: dict | None = None) -> bool:
@@ -423,7 +468,7 @@ class App:
         for kind in JOB_WORDS:
             per = {}
             for svc in self.makers(kind):
-                spent_key = svc.key if kind == "draw" else f"{svc.key}:video"
+                spent_key = f"{svc.key}:video" if kind == "video" else svc.key  # 逐字稿跟畫圖同一份額度
                 usage_all = state.get("usage", {}).get(svc.key, {})
                 free, resets, spent_any = False, [], False
                 for n in enabled:
@@ -448,6 +493,8 @@ class App:
         return out
 
     def job_view(self, job: Job, state: dict) -> dict:
+        if job.kind == "transcribe":
+            return self.transcribe_view(job, state)
         names = {svc.key: svc.name for svc in SERVICES}
         multi = len(accounts()) > 1
         view = {"kind": job.kind, "prompt": job.prompt, "shape": job.shape, "service": job.service, "phase": job.phase,
@@ -650,6 +697,285 @@ class App:
                 return {"ok": False, "error": "還在做：做好了再按"}
             self.jobs[kind] = None
         return {"ok": True}
+
+    # ----- 逐字稿（#25） -----
+
+    def audio_view(self) -> dict | None:
+        a = self.audio
+        if not a:
+            return None
+        path = Path(a["path"])
+        return {"path": str(path), "name": path.name, "folder": str(path.parent), "size": a["size"],
+                "duration": a.get("duration"), "probing": a.get("probing", False)}
+
+    def pick_audio(self) -> dict:
+        """「選錄音檔…」：開 Windows 自己的選檔案視窗（在背景開，畫面照常問狀態；已經開著就帶到前面）"""
+        with self.lock:
+            if self.picking:
+                front_own_dialog(wait=2)
+                return {"ok": True}
+            self.picking = True
+        start = Path(self.audio["path"]).parent if self.audio else None
+
+        def run():
+            try:
+                chosen = open_file_dialog("選要轉成逐字稿的錄音檔", start)
+            finally:
+                self.picking = False
+            if chosen:
+                self.set_audio(Path(chosen))
+        threading.Thread(target=run, daemon=True).start()
+        return {"ok": True}
+
+    def set_audio(self, path: Path) -> None:
+        """選好錄音：檢查是不是錄音、大小（跟 kit transcribe 一樣），再在背景讀長度"""
+        try:
+            size = path.stat().st_size
+        except OSError:
+            size = -1
+        if path.suffix.lower() not in transcript.AUDIO:
+            self.audio_error = f"「{path.name}」不是錄音檔。可以轉的：{'、'.join(transcript.AUDIO)}"
+            return
+        if size <= 0:
+            self.audio_error = f"「{path.name}」是空的（或讀不到）"
+            return
+        if size > transcript.MAX_SIZE:
+            self.audio_error = f"「{path.name}」太大了（{size / 1e6:.0f} MB，最多 {transcript.MAX_SIZE // 1024 // 1024} MB）：可以切成幾段再分別轉"
+            return
+        info = {"path": str(path), "size": size, "duration": None, "probing": True}
+        with self.lock:
+            self.audio, self.audio_error = info, ""
+
+        def probe():
+            info["duration"] = transcript.probe_duration(path)
+            info["probing"] = False
+        threading.Thread(target=probe, daemon=True).start()
+
+    def start_transcribe(self, body: dict) -> dict:
+        note = " ".join(str(body.get("note") or "").split())
+        if len(note) > MAX_PROMPT:
+            return {"ok": False, "error": f"另外的要求太長了：最多 {MAX_PROMPT} 個字"}
+        service = str(body.get("service") or "auto")
+        if service != "auto" and service not in [svc.key for svc in self.makers("transcribe")]:
+            return {"ok": False, "error": "不認得的服務"}
+        with self.lock:
+            current = self.jobs.get("transcribe")
+            if current and current.phase in ("queued", "running"):
+                return {"ok": False, "error": "上一個還在轉：轉好了再按"}
+            if body.get("again") and current and current.audio:  # 再試一次、再轉一次整個錄音、改用另一個服務
+                audio, duration, note = current.audio, current.duration, current.prompt
+            elif self.audio:
+                audio, duration = Path(self.audio["path"]), self.audio.get("duration")
+            else:
+                return {"ok": False, "error": "先選要轉的錄音檔"}
+            if not audio.is_file():
+                return {"ok": False, "error": f"找不到這個錄音檔（可能已經搬走或刪掉了）：{audio}"}
+            job = Job("transcribe", note, "", service)
+            job.sent, job.audio, job.duration = note, audio, duration
+            self.jobs["transcribe"] = job
+            self.audio = None  # 選好的錄音拿去轉了：轉完回到首頁時是空的
+        threading.Thread(target=self._run_transcribe, args=(job,), daemon=True).start()
+        return {"ok": True}
+
+    def _run_transcribe(self, job: Job) -> None:
+        with self.tr_lock:
+            job.phase, job.started = "running", time.time()
+            try:
+                via = ["--via", job.service] if job.service != "auto" else []  # 自動：換服務、切錄音交給 kit
+                done = False
+
+                def on_event(event: dict) -> None:
+                    nonlocal done
+                    with self.lock:
+                        self._tr_event(job, event)
+                    done = done or "done" in event
+
+                def on_start(proc) -> None:
+                    job.proc = proc
+                    if job.stopped:  # 還沒開始就按了停止
+                        stop_tree(proc)
+
+                code = stream_kit(["transcribe", *via, str(job.audio), *([job.sent] if job.sent else [])],
+                                  on_event, job.tail.append, on_start)
+                if (code is None or not done) and not job.final and not job.stopped:
+                    job.final = "crash"
+            except Exception as e:  # noqa: BLE001  畫面上說出錯了就好
+                job.final = "crash"
+                job.tail.append(f"{type(e).__name__}: {e}")
+            finally:
+                job.proc, job.account = None, None
+                job.active.clear()
+                for part in job.parts:
+                    if part["state"] != "ok":
+                        part["state"] = "failed" if not job.stopped else "wait"
+                job.ended = time.time()
+                if job.transcript and not job.transcript.is_file():
+                    job.transcript = None
+                if job.transcript:
+                    try:
+                        job.chars = len(job.transcript.read_text(encoding="utf-8-sig", errors="replace"))
+                    except OSError:
+                        pass
+                job.phase = "done" if job.transcript else "stopped" if job.stopped else "failed"
+        if job.used:
+            self.refresh(sorted(job.used), force=True)
+
+    def _tr_event(self, job: Job, event: dict) -> None:
+        """kit transcribe 的進度（格式見 kit.py 最上面的說明）"""
+        if "say" in event:
+            for part in str(event["say"]).split("\n"):
+                text = part.strip()
+                if not text or text == "逐字稿好了：" or (Path(text).is_absolute() and Path(text).exists()):
+                    continue
+                job.lines.append(text[:300])
+            del job.lines[:-60]
+        elif "stage" in event:
+            job.stage = str(event["stage"])
+        elif "parts" in event:
+            job.stage = ""
+            job.parts = [{"start": float(p.get("start") or 0), "length": float(p.get("length") or 0), "state": "wait"}
+                         for p in event["parts"] if isinstance(p, dict)]
+            if event.get("duration"):
+                job.duration = float(event["duration"])
+        elif "part_done" in event:
+            k = event.get("part_done")
+            if isinstance(k, int) and 0 < k <= len(job.parts):
+                part = job.parts[k - 1]
+                part["state"] = "ok" if event.get("ok") else "failed"
+                if part.get("since"):
+                    part["took"] = time.time() - part["since"]
+        elif "saved" in event:
+            job.transcript = Path(str(event["saved"]))
+        elif "step" in event:
+            kind, n, via = event.get("step"), event.get("account"), str(event.get("via") or "")
+            item = event.get("item")
+            part = job.parts[item - 1] if isinstance(item, int) and 0 < item <= len(job.parts) else None
+            if kind == "start" and isinstance(n, int):
+                job.stage, job.final = "", ""
+                job.account, job.via = n, via
+                job.used.add(n)
+                job.active = {n}
+                if via not in job.tried:
+                    job.tried.append(via)
+                if part is not None:
+                    part.update(state="now", account=n, via=via, since=part.get("since") or time.time())
+            elif kind in ("skip", "limit", "fail") and isinstance(n, int):
+                job.active.discard(n)
+                if kind == "skip":
+                    job.used.discard(n)
+                job.account = None
+                if part is not None:
+                    part.update(state="now", account=None)  # 換下一個帳號接著轉這一段
+            elif kind == "ok" and isinstance(n, int):
+                job.winner = (via, n)
+                job.winners.append((via, n))
+                job.active.discard(n)
+                job.account = None
+                if event.get("incomplete"):
+                    job.incomplete = True
+            elif kind in ("failed", "none", "disabled", "unsupported"):
+                job.final, job.account = kind, None
+                job.active.clear()
+        elif "notice" in event:
+            self.notices.append(str(event["notice"]))
+        elif "done" in event:
+            job.code = event.get("done") if isinstance(event.get("done"), int) else None
+            files = [Path(str(f)) for f in event.get("files") or []]
+            txt = next((f for f in files if f.suffix.lower() == ".txt"), None)
+            if txt:
+                job.transcript = txt
+            elif job.code == 1 and not job.final:
+                job.final = "failed"
+
+    def stop_transcribe(self) -> dict:
+        with self.lock:
+            job = self.jobs.get("transcribe")
+            if not job or job.phase not in ("queued", "running"):
+                return {"ok": True}
+            job.stopped = True
+            proc = job.proc
+        if proc:
+            stop_tree(proc)
+        return {"ok": True}
+
+    def transcribe_view(self, job: Job, state: dict) -> dict:
+        names = {svc.key: svc.name for svc in SERVICES}
+        multi = len(accounts()) > 1
+        who = lambda n: display(n, state) if n and multi else ""  # noqa: E731
+        parts = [{"index": i + 1, "start": p["start"], "end": p["start"] + p["length"], "state": p["state"],
+                  "since": p.get("since", 0), "took": p.get("took", 0), "who": who(p.get("account")),
+                  "via": names.get(p.get("via", ""), "")} for i, p in enumerate(job.parts)]
+        view = {"kind": "transcribe", "prompt": job.prompt, "service": job.service, "phase": job.phase, "stage": job.stage,
+                "started": job.started or job.created, "lines": list(job.lines), "took": "", "winner": "",
+                "audio": {"name": job.audio.name, "folder": str(job.audio.parent), "path": str(job.audio)} if job.audio else None,
+                "duration": job.duration, "parts": parts, "total": len(parts), "made": sum(p["state"] == "ok" for p in parts),
+                "missing": [p for p in parts if p["state"] == "failed"], "incomplete": job.incomplete, "stopped": job.stopped,
+                "now": {"who": who(job.account), "via": names.get(job.via, "")} if job.account else None,
+                "gemini": any(v == "gemini" for v, _ in job.winners), "transcript": None}
+        if job.ended:
+            view["took"] = dur_text(job.ended - job.started)
+        if job.winners:
+            parts_w = []
+            for via in dict.fromkeys(v for v, _ in job.winners):
+                accts = "、".join(display(n, state) for n in sorted({n for v, n in job.winners if v == via}))
+                parts_w.append(f"{accts} 的 {names.get(via, via)}" if multi else names.get(via, via))
+            view["winner"] = "，".join(parts_w)
+        if job.transcript:
+            view["transcript"] = {"path": str(job.transcript), "name": job.transcript.name,
+                                  "folder": str(job.transcript.parent), "chars": job.chars,
+                                  "next_to_audio": bool(job.audio and job.transcript.parent == job.audio.parent)}
+        if job.phase == "failed":
+            title, text = JOB_WORDS["transcribe"]["fail"]
+            if job.final == "none":
+                title, text = "沒有可以用的帳號", "每個帳號都沒有登入（或登入用的視窗還開著）。在右邊的帳號按「重新登入」。"
+            elif job.final == "disabled":
+                title, text = "每個帳號都停用了", "在右邊的帳號按 ⋯ →「恢復使用」。"
+            elif job.final not in ("failed", "unsupported"):
+                last = next((t for t in reversed(job.tail) if t.strip()), "") or "程式沒有跑完"
+                title, text = "出錯了", f"最後的訊息：{last[:200]}"
+            short = bool(job.duration) and job.duration <= transcript.SPLIT_OVER
+            alt = next((svc for svc in self.makers("transcribe") if svc.key not in job.tried and self.may_use(svc, state)
+                        and (svc.transcribe_long or short)), None) if job.service != "auto" else None
+            view.update(title=title, text=text, detail="\n".join(job.tail),
+                        alt={"key": alt.key, "name": alt.name} if alt and job.final in ("failed", "none") else None)
+        return view
+
+    def transcript_file(self, raw) -> Path | None:
+        """畫面要打開、預覽的逐字稿：只認「最近的逐字稿」和這次轉好的那份（.txt）"""
+        if not isinstance(raw, str) or not raw:
+            return None
+        allowed = {i["path"].lower() for i in transcript.load_history()}
+        job = self.jobs.get("transcribe")
+        if job and job.transcript:
+            allowed.add(str(job.transcript).lower())
+        path = Path(raw)
+        if str(path).lower() not in allowed or path.suffix.lower() != ".txt" or not path.is_file():
+            return None
+        return path
+
+    def transcript_action(self, action: str, body: dict) -> dict:
+        path = self.transcript_file(body.get("path"))
+        if not path:
+            return {"ok": False, "error": "找不到這份逐字稿（可能已經搬走或刪掉了）"}
+        if action == "read":
+            try:
+                text = path.read_text(encoding="utf-8-sig", errors="replace")
+            except OSError as e:
+                return {"ok": False, "error": f"讀不到這份逐字稿（{e.strerror or e}）"}
+            full = bool(body.get("full"))
+            return {"ok": True, "text": text if full else text[:PREVIEW], "chars": len(text),
+                    "truncated": not full and len(text) > PREVIEW}
+        if action == "open":
+            before = top_windows()
+            os.startfile(str(path))  # 只會是 .txt（transcript_file 檢查過）：用記事本這類預設的程式打開
+            front_new_window(before, None)
+            return {"ok": True}
+        if action == "reveal":
+            before = top_windows()
+            subprocess.Popen(f'explorer /select,"{path}"')
+            front_new_window(before, path.parent)
+            return {"ok": True}
+        return {"ok": False, "error": "不認得的動作"}
 
     # ----- 作品 -----
 
@@ -876,7 +1202,18 @@ class App:
             return {"ok": True}
         if len(parts) == 3 and parts[:2] == ["api", "login"]:
             return self.login_action(parts[2], body)
+        if path == "/api/transcribe/pick":
+            return self.pick_audio()
+        if path == "/api/transcribe/dismiss":
+            self.audio_error = ""
+            return {"ok": True}
+        if len(parts) == 3 and parts[:2] == ["api", "transcripts"]:
+            return self.transcript_action(parts[2], body)
         if len(parts) == 4 and parts[:2] == ["api", "jobs"] and parts[2] in JOB_WORDS:
+            if parts[2] == "transcribe" and parts[3] == "start":
+                return self.start_transcribe(body)
+            if parts[2] == "transcribe" and parts[3] == "stop":
+                return self.stop_transcribe()
             if parts[3] == "start":
                 return self.start_job(parts[2], body)
             if parts[3] == "clear":
@@ -1212,6 +1549,81 @@ def front_new_window(before: dict[int, tuple[str, str]], folder: Path | None, wa
             if same:
                 bring_to_front(same[0])
 
+    threading.Thread(target=run, daemon=True).start()
+
+
+def open_file_dialog(title: str, start: Path | None = None) -> str | None:
+    """Windows 自己的「開啟舊檔」視窗（GetOpenFileNameW），只列錄音檔。回傳選的完整路徑；按取消回 None。
+    在背景的執行緒呼叫：它會等使用者選完才回來。開出來的視窗會在「AI 畫圖」後面，所以另外找到它、帶到前面。"""
+    try:
+        from ctypes import wintypes
+        comdlg = ctypes.windll.comdlg32
+    except (AttributeError, ImportError, OSError):
+        return None
+
+    class OPENFILENAMEW(ctypes.Structure):
+        _fields_ = [("lStructSize", wintypes.DWORD), ("hwndOwner", wintypes.HWND), ("hInstance", wintypes.HINSTANCE),
+                    ("lpstrFilter", wintypes.LPCWSTR), ("lpstrCustomFilter", wintypes.LPWSTR),
+                    ("nMaxCustFilter", wintypes.DWORD), ("nFilterIndex", wintypes.DWORD), ("lpstrFile", wintypes.LPWSTR),
+                    ("nMaxFile", wintypes.DWORD), ("lpstrFileTitle", wintypes.LPWSTR), ("nMaxFileTitle", wintypes.DWORD),
+                    ("lpstrInitialDir", wintypes.LPCWSTR), ("lpstrTitle", wintypes.LPCWSTR), ("Flags", wintypes.DWORD),
+                    ("nFileOffset", wintypes.WORD), ("nFileExtension", wintypes.WORD), ("lpstrDefExt", wintypes.LPCWSTR),
+                    ("lCustData", wintypes.LPARAM), ("lpfnHook", ctypes.c_void_p), ("lpTemplateName", wintypes.LPCWSTR),
+                    ("pvReserved", ctypes.c_void_p), ("dwReserved", wintypes.DWORD), ("FlagsEx", wintypes.DWORD)]
+
+    kinds = ";".join(f"*{ext}" for ext in transcript.AUDIO)
+    filters = ctypes.create_unicode_buffer(f"錄音檔（{kinds.replace(';', '、')}）\0{kinds}\0所有檔案\0*.*\0\0")
+    buf = ctypes.create_unicode_buffer(4096)
+    ofn = OPENFILENAMEW()
+    ofn.lStructSize = ctypes.sizeof(OPENFILENAMEW)
+    ofn.lpstrFilter = ctypes.cast(filters, wintypes.LPCWSTR)
+    ofn.nFilterIndex = 1
+    ofn.lpstrFile = ctypes.cast(buf, wintypes.LPWSTR)
+    ofn.nMaxFile = len(buf)
+    ofn.lpstrTitle = title
+    if start and start.is_dir():
+        ofn.lpstrInitialDir = str(start)
+    # OFN_EXPLORER、FILEMUSTEXIST、PATHMUSTEXIST、HIDEREADONLY、NOCHANGEDIR（不要改到這支程式的目前資料夾）
+    ofn.Flags = 0x80000 | 0x1000 | 0x800 | 0x4 | 0x8
+    try:
+        ctypes.windll.ole32.CoInitializeEx(None, 2)  # 選檔案的視窗要 COM（單一執行緒）
+    except OSError:
+        pass
+    front_own_dialog()
+    return buf.value if comdlg.GetOpenFileNameW(ctypes.byref(ofn)) and buf.value else None
+
+
+def front_own_dialog(wait: float = 8) -> None:
+    """在背景等這支程式自己開的對話框（選檔案的視窗）出來，把它帶到最前面"""
+    try:
+        from ctypes import wintypes
+        user32 = ctypes.windll.user32
+    except (AttributeError, ImportError):
+        return
+    me = os.getpid()
+
+    def find() -> int | None:
+        found: list[int] = []
+
+        @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+        def each(hwnd, _):
+            pid, cls = wintypes.DWORD(), ctypes.create_unicode_buffer(64)
+            user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+            user32.GetClassNameW(hwnd, cls, 64)
+            if pid.value == me and cls.value == "#32770" and user32.IsWindowVisible(hwnd):
+                found.append(hwnd)
+            return True
+        user32.EnumWindows(each, 0)
+        return found[0] if found else None
+
+    def run():
+        deadline = time.time() + wait
+        while time.time() < deadline:
+            hwnd = find()
+            if hwnd:
+                bring_to_front(hwnd)
+                return
+            time.sleep(0.15)
     threading.Thread(target=run, daemon=True).start()
 
 

@@ -28,7 +28,7 @@
 | `project/canvas.json` | 有哪些稿子、主題（`pages`）、順序 |
 | `project/Main.dc.html` | 總覽 |
 | `project/a_*.dc.html` | 已經做好的畫面，用視窗的實際截圖（假資料）排成一排 |
-| `project/n01_*`～`n17_*.dc.html` | 一張一個畫面（視窗 1100×720，外面加上票號、標題、一句話，下面是給做的人的說明），左上角是 GitHub 的票號 |
+| `project/n01_*`～`n24_*.dc.html` | 一張一個畫面（視窗 1100×720，外面加上票號、標題、一句話，下面是給做的人的說明），左上角是 GitHub 的票號 |
 | `素材/圖/` | 稿子用到的圖：插圖、Muse 畫的範例作品（都是 `kit draw` 畫的） |
 | `素材/截圖/` | 已經做好的畫面的截圖（假資料） |
 | `說明/` | 比較長的設計說明（為什麼這樣做），教科書第 0 章會收進去 |
@@ -39,7 +39,7 @@
 ## 加一張、改一張
 
 1. 改或新增 `project/<名字>.dc.html`，再用 `python tools/design/add_board.py <名字> <主題 id> "<票號> <標題>"` 登記。
-   - 主題 id 見 `canvas.json` 的 `pages`：draw、video、accounts、login、empty、errors、ui。
+   - 主題 id 見 `canvas.json` 的 `pages`：draw、video、transcribe、accounts、lang、login、empty、errors、ui。
    - 稿子檔案最後要有 `"$preview":{"width":…,"height":…}` 那段 script，截圖與看板才知道多大。
    - 用到新的圖：放進 `素材/圖/`，在 `blobs.json` 加一個 32 位十六進位的 id 對應它，稿子裡寫 `/_blob/<id>`。
 2. 自己檢查：

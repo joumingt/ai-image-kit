@@ -9,6 +9,7 @@
 
 用法（由 tools/transcript.py 用 uv run 呼叫；第一次 uv 會先下載 PyAV）：
   uv run -q tools/audio_split.py 錄音檔 輸出資料夾 [--every 秒] [--over 秒]
+  uv run -q tools/audio_split.py --probe 錄音檔     只看錄音有幾秒（視窗選好錄音時用）：{"duration": 秒}
 印出一行 JSON：{"duration": 秒, "parts": [{"path": …, "start": 秒, "length": 秒}, …]}
 錄音不比 --over 長就不切（parts 是空的）。切的時候盡量不重新編碼（直接搬封包，幾秒鐘就好），
 搬不了的格式才轉成 AAC（.m4a）。影片檔只留聲音。
@@ -165,6 +166,13 @@ def split(src: Path, folder: Path, every: float = EVERY, over: float = OVER) -> 
 
 
 def main(argv: list[str]) -> int:
+    if argv[:1] == ["--probe"] and len(argv) == 2:
+        try:
+            print(json.dumps({"duration": round(duration_of(Path(argv[1])), 3)}))
+        except (av.FFmpegError, OSError, IndexError, ValueError) as e:
+            print(json.dumps({"error": f"{type(e).__name__}: {e}"}, ensure_ascii=False))
+            return 1
+        return 0
     args, every, over = [], EVERY, OVER
     i = 0
     while i < len(argv):

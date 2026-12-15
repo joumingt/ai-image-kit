@@ -14,9 +14,9 @@ const ui = {
   drafts: {},            // 輸入框裡打到一半的字
   busy: false,           // 正在送出動作
   gone: false,           // 服務已經結束了
-  tab: "draw",           // 畫圖／做影片
+  tab: "draw",           // 畫圖／做影片／逐字稿
   shape: { draw: "16:9", video: "16:9" },
-  service: { draw: "auto", video: "auto" },
+  service: { draw: "auto", video: "auto", transcribe: "auto" },
   count: { draw: 1, video: 1 },  // 一次畫幾張（只有畫圖可以選）
   viewer: null,          // 放大來看的作品
   pick: { draw: 0, video: 0 },  // 畫好了：大圖是第幾個檔案
@@ -24,7 +24,13 @@ const ui = {
   converting: null,      // 正在轉成 PNG 的檔名
   composing: false,      // 正在用輸入法選字（這時候不重畫）
   durations: {},         // 影片長度（秒）
+  tview: null,           // 放大預覽的逐字稿（最近的逐字稿那一行）
+  texts: {},             // 讀過的逐字稿 {路徑: {text, chars, truncated, loading, error}}
+  textsVer: 0,           // texts 改了就加一（重畫用）
+  stopAsk: false,        // 「要停止轉逐字稿嗎？」開著
+  copied: "",            // 剛複製好的逐字稿路徑（按鈕字改成「複製好了」）
 };
+const docs = new Map();  // 逐字稿的畫面留著重用：重畫時不重新排版、捲到哪裡留著
 const media = new Map(); // 圖、影片的元素留著重用：重畫時不重新載入、不會閃
 let mediaUsed = new Set();
 
@@ -41,6 +47,9 @@ const WORDS = {
            placeholder: "寫誰在做什麼、在哪裡，例如：一隻柴犬在海邊沙灘上奔跑，夕陽，鏡頭跟著牠跑",
            emptyText: ["在上面寫想做什麼影片，按「開始做影片」。", "做好的影片會出現在這裡。"], wait: "可以先去做別的事，做好了這裡會顯示。",
            hint: "ⓘ 一支大約 10 秒、有聲音，要等 1 到 3 分鐘。Muse 一支大約用掉每週的 2%；Gemini 一天能做幾支看方案。不做真實的人和品牌商標。" },
+  transcribe: { ask: "要轉哪個錄音？", start: "開始轉逐字稿", tab: "逐字稿", works: "最近的逐字稿", empty: "還沒有逐字稿",
+                emptyText: ["選一個錄音檔，按「開始轉逐字稿」。", "轉好的逐字稿會出現在這裡。"], wait: "可以先去做別的事，轉好了這裡會顯示。",
+                hint: "ⓘ 錄音會上傳到你自己的 Gemini／Muse 帳號。逐字稿存在錄音旁邊（同名的 .txt）。" },
 };
 
 // ---------- 小工具 ----------
@@ -140,6 +149,8 @@ window.addEventListener("pagehide", () => navigator.sendBeacon("/api/bye", ""));
 document.addEventListener("keydown", (e) => {
   if (e.key !== "Escape") return;
   if (ui.viewer) { ui.viewer = null; draw(true); }
+  else if (ui.tview) { ui.tview = null; draw(true); }
+  else if (ui.stopAsk) { ui.stopAsk = false; draw(true); }
   else if (ui.confirm) { ui.confirm = null; draw(true); }
   else if (ui.menu !== null) { ui.menu = null; draw(true); }
   else if (ui.editing !== null) { ui.editing = null; draw(true); }
@@ -155,14 +166,18 @@ document.addEventListener("compositionend", () => { ui.composing = false; setTim
 
 function draw(force) {
   if (ui.composing) return;
+  if (!force && selectingText()) return;  // 正在選逐字稿的字：不要重畫（選好的字會不見）
   const key = JSON.stringify([S && { ...S, now: 0 }, ui.menu, ui.editing, ui.confirm, ui.banner, ui.busy, ui.gone, ui.tab,
-    ui.shape, ui.service, ui.count, ui.viewer && ui.viewer.name, ui.pick, ui.detail, ui.converting]);
+    ui.shape, ui.service, ui.count, ui.viewer && ui.viewer.name, ui.pick, ui.detail, ui.converting,
+    ui.tview && ui.tview.path, ui.textsVer, ui.stopAsk, ui.copied]);
   if (!force && key === lastKey) return;
   lastKey = key;
   // 重畫前記住游標在哪個輸入框，畫完放回去
   const focused = document.activeElement;
   const active = focused && focused.dataset ? focused.dataset.keep : null;
   const sel = active ? [focused.selectionStart, focused.selectionEnd, focused.scrollTop] : null;
+  const scrolls = {};  // 逐字稿、進度捲到哪裡：重畫後放回去
+  for (const el of document.querySelectorAll("[data-scroll]")) scrolls[el.dataset.scroll] = el.scrollTop;
 
   const main = document.getElementById("main");
   const right = document.getElementById("bar-right");
@@ -188,17 +203,28 @@ function draw(force) {
   else {
     tabsEl(tabs);
     const job = S.jobs[ui.tab];
-    if (job && job.phase === "done" && job.files.length) { page = donePage(job); screen = `done-${ui.tab}`; }
+    if (ui.tab === "transcribe" && job && job.phase === "done" && job.transcript) { page = transcriptDonePage(job); screen = "done-transcribe"; }
+    else if (ui.tab !== "transcribe" && job && job.phase === "done" && job.files.length) { page = donePage(job); screen = `done-${ui.tab}`; }
     else { page = homePage(right, job); screen = `home-${ui.tab}-${job ? job.phase : "form"}-${ui.editing}`; }
   }
   if (ui.confirm) screen += "-confirm";
   if (ui.viewer) screen += "-viewer";
+  if (ui.tview) screen += "-tview";
+  if (ui.stopAsk) screen += "-stop";
   main.replaceChildren(page);
   if (ui.confirm) layer.append(confirmDialog());
   else if (ui.viewer) layer.append(viewerEl());
+  else if (ui.tview) layer.append(transcriptViewer());
+  else if (ui.stopAsk) layer.append(stopDialog());
   for (const k of [...media.keys()]) if (!mediaUsed.has(k)) media.delete(k);
+  for (const el of document.querySelectorAll("[data-scroll]")) {
+    if (el.dataset.scroll in scrolls) el.scrollTop = scrolls[el.dataset.scroll];
+  }
 
-  for (const log of document.querySelectorAll(".log.follow")) log.scrollTop = log.scrollHeight;
+  for (const log of document.querySelectorAll(".log.follow")) {
+    log.scrollTop = log.scrollHeight;
+    log.classList.toggle("faded", log.scrollTop > 0);
+  }
   if (active) {
     const el = document.querySelector(`[data-keep="${active}"]`);
     if (el) {
@@ -235,13 +261,14 @@ function mediaEl(w, mode) {
   return el;
 }
 
+const TAB_BUSY = { draw: "畫圖中", video: "做影片中", transcribe: "轉逐字稿中" };
 function tabsEl(tabs) {
-  for (const kind of ["draw", "video"]) {
+  for (const kind of ["draw", "video", "transcribe"]) {
     const job = S.jobs[kind];
     const busy = job && (job.phase === "running" || job.phase === "queued");
     tabs.append(h("button", { class: "tab" + (ui.tab === kind ? " on" : ""), "aria-pressed": ui.tab === kind ? "true" : "false",
       onclick: () => { ui.tab = kind; ui.banner = null; ui.menu = null; draw(true); } },
-      WORDS[kind].tab, busy ? h("span", { class: "tab-dot", title: "做的中", "aria-label": "做的中" }) : null));
+      WORDS[kind].tab, busy ? h("span", { class: "tab-dot", title: TAB_BUSY[kind], "aria-label": TAB_BUSY[kind] }) : null));
   }
 }
 
@@ -258,9 +285,21 @@ function homePage(right, job) {
   for (const text of S.notices || []) {
     left.push(bannerEl({ tone: "info", icon: "ⓘ", title: "自動更新好了", text }, () => act("/api/notices/clear")));
   }
-  if (job && (job.phase === "running" || job.phase === "queued")) left.push(runningCard(job));
+  if (job && (job.phase === "running" || job.phase === "queued")) left.push(kind === "transcribe" ? transcribingCard(job) : runningCard(job));
   else if (job && job.phase === "failed") left.push(failCard(job));
-  else {
+  else if (kind === "transcribe") {
+    if (job && job.phase === "stopped") {
+      left.push(bannerEl({ tone: "info", icon: "■", title: "停止了", text: "一段都還沒轉好，所以沒有留下逐字稿。" },
+        () => act("/api/jobs/transcribe/clear")));
+    }
+    if (S.audio_error) {
+      left.push(bannerEl({ tone: "bad", icon: "!", title: "不能轉這個檔案", text: S.audio_error,
+        act: [{ label: "選別的錄音…", run: () => { act("/api/transcribe/dismiss"); pickAudio(); } }] }));
+    }
+    const out = outBanner(kind);
+    if (out) left.push(out);
+    left.push(transcribeForm(), transcriptsCard());
+  } else {
     const out = outBanner(kind);
     if (out) left.push(out);
     left.push(formCard(kind), worksCard(kind));
@@ -358,8 +397,8 @@ function outBanner(kind) {
   const o = out[sel];
   if (!o) return null;
   const name = makers.find((m) => m.key === sel).name;
-  const verb = kind === "draw" ? "畫" : "做";
-  const alt = makers.find((m) => m.key !== sel && !out[m.key] && S.usable[m.key]);
+  const verb = kind === "draw" ? "畫" : kind === "video" ? "做" : "轉";
+  const alt = kind === "transcribe" ? null : makers.find((m) => m.key !== sel && !out[m.key] && S.usable[m.key]);
   if (alt) {
     const when = o.when ? `最早 ${o.when} 恢復${o.who ? `（${o.who}）` : ""}` : "恢復的時間看不到";
     return bannerEl({ tone: "bad", icon: "⏳", title: `每個帳號的 ${name} 都用完了`, text: `${when}。現在可以改用 ${alt.name} ${verb}。`,
@@ -461,10 +500,12 @@ function batchCard(job) {
 }
 
 function failCard(job) {
-  const w = WORDS[job.kind];
-  const buttons = [h("button", { class: "btn primary big", "data-autofocus": true, disabled: ui.busy, onclick: () => start(job.kind, true) }, "再試一次")];
-  if (job.alt) buttons.push(h("button", { class: "btn", disabled: ui.busy, onclick: () => start(job.kind, true, job.alt.key) }, `改用 ${job.alt.name}`));
-  buttons.push(h("button", { class: "btn ghost", onclick: () => editAgain(job.kind) }, job.kind === "draw" ? "改一下描述" : "改一下描述"));
+  const tr = job.kind === "transcribe";
+  const again = (service) => (tr ? startTranscribe(true, service) : start(job.kind, true, service));
+  const buttons = [h("button", { class: "btn primary big", "data-autofocus": true, disabled: ui.busy, onclick: () => again() }, "再試一次")];
+  if (job.alt) buttons.push(h("button", { class: "btn", disabled: ui.busy, onclick: () => again(job.alt.key) }, `改用 ${job.alt.name}`));
+  if (tr) buttons.push(h("button", { class: "btn ghost", onclick: () => anotherRecording() }, "選別的錄音"));
+  else buttons.push(h("button", { class: "btn ghost", onclick: () => editAgain(job.kind) }, "改一下描述"));
   if (job.detail) {
     buttons.push(h("span", { class: "grow" }),
       h("button", { class: "link small", text: ui.detail ? "收起詳細訊息" : "詳細訊息", "aria-expanded": ui.detail ? "true" : "false",
@@ -473,12 +514,11 @@ function failCard(job) {
   return h("div", { class: "card fill job-card" },
     h("div", { class: "fail-head" }, h("div", { class: "xmark", text: "!" }),
       h("div", {}, h("h3", { text: job.title }), h("div", { class: "muted", text: job.text }))),
-    h("div", { class: "prompt-line", text: `「${job.prompt}」` }),
-    h("div", { class: "log" }, job.lines.map((text) => h("div", { text: `– ${text}` }))),
+    h("div", { class: "prompt-line", text: tr ? audioLine(job) : `「${job.prompt}」` }),
+    h("div", { class: "log", "data-scroll": "fail-log" }, job.lines.map((text) => h("div", { text: `– ${text}` }))),
     ui.detail ? h("pre", { class: "detail", text: job.detail }) : null,
     h("div", { class: "grow-v" }),
-    h("div", { class: "row" }, buttons),
-    w ? null : null);
+    h("div", { class: "row" }, buttons));
 }
 
 // ----- 畫好了 -----
@@ -568,6 +608,349 @@ async function toPng(f) {
     ui.converting = null;
     draw(true);
   }
+}
+
+// ----- 逐字稿（#25）-----
+
+const pad2 = (n) => String(n).padStart(2, "0");
+function hms(sec) {
+  const s = Math.max(0, Math.round(sec));
+  return `${pad2(Math.floor(s / 3600))}:${pad2(Math.floor((s % 3600) / 60))}:${pad2(s % 60)}`;
+}
+// 「3 小時 11 分」「25 分鐘」（跟 transcript.length_text 一樣）
+function lengthText(sec) {
+  const m = Math.max(1, Math.round(sec / 60));
+  return m >= 60 ? `${Math.floor(m / 60)} 小時 ${m % 60} 分` : `${m} 分鐘`;
+}
+// 大約要等多久（跟 transcript.wait_minutes 一樣：一小時的錄音 2 到 5 分鐘）
+function waitText(sec) {
+  if (!sec) return "";
+  if (sec <= (S.split_over || 1500)) return "大約要等一兩分鐘";
+  const hours = sec / 3600;
+  const lo = Math.max(1, Math.round(hours * 2));
+  return `大約要等 ${lo} 到 ${Math.max(lo + 1, Math.ceil(hours * 5))} 分鐘`;
+}
+// 「1 萬 8 千字」「9 千字」
+function charsText(n) {
+  if (n >= 10000) {
+    const w = Math.floor(n / 10000);
+    const q = Math.floor((n % 10000) / 1000);
+    return q ? `${w} 萬 ${q} 千字` : `${w} 萬字`;
+  }
+  return n >= 1000 ? `${Math.floor(n / 1000)} 千字` : `${n} 字`;
+}
+// 很長的資料夾只留磁碟和最後兩層：「C:\…\專案\會議錄音」（完整的放在滑鼠移上去的說明）
+function shortPath(p) {
+  if (!p || p.length <= 34) return p;
+  const bits = p.split("\\").filter(Boolean);
+  return bits.length > 3 ? `${bits[0]}\\…\\${bits.slice(-2).join("\\")}` : p;
+}
+const sizeText = (bytes) => `${Math.max(1, Math.round(bytes / 1e6))} MB`;
+// 「今天 14:20」「昨天」「12/11」（跟最近的作品一樣）
+function whenLabel(ts) {
+  const at = new Date(ts * 1000);
+  const today = new Date(nowSec() * 1000);
+  const day = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  const diff = Math.round((day(today) - day(at)) / 86400000);
+  if (diff === 0) return `今天 ${pad2(at.getHours())}:${pad2(at.getMinutes())}`;
+  if (diff === 1) return "昨天";
+  return `${at.getMonth() + 1}/${at.getDate()}`;
+}
+const audioLine = (job) => job.audio ? `「${job.audio.name}」${job.duration ? lengthText(job.duration) : ""}` : "";
+
+function pickAudio() {
+  ui.banner = null;
+  act("/api/transcribe/pick");
+}
+
+// 「轉另一個錄音」「選別的錄音」：回到首頁、打開選檔案的視窗
+async function anotherRecording() {
+  ui.detail = false;
+  await act("/api/jobs/transcribe/clear");
+  pickAudio();
+}
+
+async function startTranscribe(again, service) {
+  const job = S.jobs.transcribe;
+  if (!again && !S.audio) {
+    ui.banner = { tone: "warn", icon: "🎙", title: "先選要轉的錄音檔", text: "按「選錄音檔…」，在跳出來的視窗選一個錄音。",
+      act: [{ label: "選錄音檔…", run: pickAudio }] };
+    draw(true);
+    return;
+  }
+  ui.banner = null;
+  ui.detail = false;
+  const body = again && job
+    ? { again: true, service: service || job.service }
+    : { note: (ui.drafts["note-transcribe"] || "").trim(), service: ui.service.transcribe };
+  const r = await act("/api/jobs/transcribe/start", body);
+  if (r && r.ok && !again) delete ui.drafts["note-transcribe"];
+}
+
+function transcribeForm() {
+  const w = WORDS.transcribe;
+  const a = S.audio;
+  let pick;
+  if (S.picking) {
+    pick = h("div", { class: "pick" }, h("div", { class: "mic" }, h("span", { class: "spin" })),
+      h("div", { class: "what" }, h("div", { class: "fname", text: "在跳出來的視窗選錄音檔…" }),
+        h("div", { class: "sub", text: "選好按「開啟」；不轉了就按「取消」。" })),
+      h("button", { class: "btn ghost small", text: "看不到那個視窗？", onclick: pickAudio }));
+  } else if (a) {
+    const sub = [shortPath(a.folder), sizeText(a.size), a.probing ? "長度讀取中…" : a.duration ? lengthText(a.duration) : "",
+      a.duration ? waitText(a.duration) : ""].filter(Boolean).join(" · ");
+    pick = h("div", { class: "pick has" }, h("div", { class: "mic", text: "🎙\uFE0F" }),
+      h("div", { class: "what" }, h("div", { class: "fname", text: a.name, title: a.path }), h("div", { class: "sub", text: sub })),
+      h("button", { class: "btn ghost small", text: "換一個", disabled: ui.busy, onclick: pickAudio }));
+  } else {
+    pick = h("div", { class: "pick" }, h("div", { class: "mic", text: "🎙\uFE0F" }),
+      h("div", { class: "what" }, h("div", { class: "fname muted", text: "還沒選錄音" }),
+        h("div", { class: "sub", text: "m4a、mp3、wav… 都可以，最多 500 MB" })),
+      h("button", { class: "btn", text: "選錄音檔…", "data-autofocus": true, disabled: ui.busy, onclick: pickAudio }));
+  }
+  const key = "note-transcribe";
+  const select = h("select", { class: "select", "aria-label": "用哪個",
+    onchange: (e) => { ui.service.transcribe = e.target.value; draw(true); } },
+  h("option", { value: "auto", text: "自動（先用 Gemini）" }),
+  S.makers.transcribe.map((m) => h("option", { value: m.key, text: m.long ? m.name : `${m.name}（只能轉幾分鐘內的短錄音）` })));
+  select.value = ui.service.transcribe;
+  return h("div", { class: "card" },
+    h("h3", { text: w.ask }),
+    pick,
+    h("div", { class: "row nowrap", style: { marginTop: "14px" } }, h("span", { class: "label", text: "另外的要求" }),
+      h("input", { class: "input note-in", "data-keep": key, maxlength: 2000, value: ui.drafts[key] || "",
+        placeholder: "可以不寫。例如：說話的是王經理和陳小姐", "aria-label": "另外的要求",
+        oninput: (e) => { ui.drafts[key] = e.target.value; } })),
+    h("div", { class: "row", style: { marginTop: "10px" } }, h("span", { class: "label", text: "用哪個" }), select,
+      h("span", { class: "grow" }),
+      h("button", { class: "btn primary big", disabled: ui.busy || S.picking, onclick: () => startTranscribe() }, w.start)),
+    h("div", { class: "hint", style: { marginTop: "10px" }, text: w.hint }));
+}
+
+function transcriptsCard() {
+  const w = WORDS.transcribe;
+  const list = S.transcripts || [];
+  const head = h("div", { class: "row card-head" }, h("h3", { text: w.works }));
+  if (!list.length) {
+    return h("div", { class: "card fill works-card" }, head,
+      h("div", { class: "works-empty" }, h("img", { src: "/ui/empty-transcripts.webp", alt: "" }),
+        h("div", {}, h("h3", { text: w.empty }), h("p", { class: "muted" }, w.emptyText[0], h("br"), w.emptyText[1]))));
+  }
+  const open = (t) => { ui.tview = t; loadText(t.path); draw(true); };
+  return h("div", { class: "card fill works-card" }, head,
+    h("div", { class: "tlist", "data-scroll": "tlist" }, list.map((t) => {
+      const sub = [shortPath(t.folder), t.chars ? charsText(t.chars) : "", t.missing ? `少了 ${t.missing} 段` : "",
+        t.pending ? "還沒轉完" : ""].filter(Boolean).join(" · ");
+      return h("div", { class: "trow", role: "button", tabindex: "0", title: t.path, "aria-label": `${t.name}，點一下預覽`,
+        onclick: () => open(t), onkeydown: (e) => { if (e.key === "Enter") open(t); } },
+      h("span", { class: "doc" }),
+      h("div", { class: "tmain" }, h("b", { text: t.name }), h("span", { class: "muted small", text: sub })),
+      h("span", { class: "when", text: whenLabel(t.at) }),
+      h("button", { class: "btn ghost small", text: "打開",
+        onclick: (e) => { e.stopPropagation(); act("/api/transcripts/open", { path: t.path }); } }));
+    })));
+}
+
+// 轉逐字稿中：短的錄音跟畫圖中一樣；長的錄音一段一格
+function transcribingCard(job) {
+  const w = WORDS.transcribe;
+  const parts = job.parts || [];
+  const long = parts.length > 0;
+  const wait = waitText(job.duration);
+  let title;
+  if (job.stage === "split") title = h("h3", { text: "先看錄音有多長（很長的話切成幾段）…" });
+  else if (long) title = h("h3", { text: `轉逐字稿中，${wait || "要等一下"}…` });
+  else {
+    const doing = `轉逐字稿中，${wait || "錄音越長要等越久"}…`;
+    title = h("h3", { "data-since": job.started, "data-expect": 240, "data-text": doing, text: doing });
+  }
+  const what = h("div", { class: "prompt-line", text: audioLine(job) + (long ? `，切成 ${parts.length} 段，一段一段轉` : "") });
+  const footer = h("div", { class: "row" }, h("div", { class: "hint", text: w.wait }), h("span", { class: "grow" }),
+    h("button", { class: "btn", disabled: job.stopped, onclick: () => { ui.stopAsk = true; draw(true); } }, job.stopped ? "停止中…" : "停止"));
+  if (!long) {
+    const lines = job.lines.map((text, i) => (i === job.lines.length - 1 && job.phase === "running"
+      ? h("div", { class: "now" }, `● ${text}（已經 `, h("span", { "data-since": job.started }), "）")
+      : h("div", { text: `– ${text}` })));
+    return h("div", { class: "card fill job-card", "aria-live": "polite" }, title, what,
+      h("div", { class: "progress" }, h("i")),
+      h("div", { class: "log follow", "data-scroll": "tr-log" }, lines),
+      h("div", { class: "grow-v" }), footer);
+  }
+  const made = parts.filter((p) => p.state === "ok").length;
+  const segs = parts.map((p) => h("div", { class: `seg ${p.state}`, title: `第 ${p.index} 段：${hms(p.start)}～${hms(p.end)}` },
+    p.state === "ok" ? "✓" : p.state === "failed" ? "!" : p.state === "now" ? h("span", { class: "spin light" }) : String(p.index)));
+  const cur = parts.find((p) => p.state === "now");
+  const nowLine = cur
+    ? h("div", { class: "nowline" }, `● 第 ${cur.index} 段（${hms(cur.start)}～${hms(cur.end)}）：`,
+      job.now ? `${job.now.who ? `${job.now.who} 的 ` : ""}${job.now.via} 轉逐字稿中` : "換帳號再轉…",
+      "（已經 ", h("span", { "data-since": cur.since || job.started }), "）")
+    : null;
+  const end = parts[parts.length - 1].end;
+  return h("div", { class: "card fill job-card", "aria-live": "polite" }, title, what,
+    h("div", { class: "count-row" }, h("b", { text: `轉好 ${made} / ${parts.length} 段` }),
+      h("span", { class: "muted small", text: `一段大約 ${Math.round((parts[0].end - parts[0].start) / 60)} 分鐘` })),
+    h("div", { class: "timeline" }, segs),
+    h("div", { class: "tl-axis" }, h("span", { text: hms(0) }), h("span", { text: hms(end / 2) }), h("span", { text: hms(end) })),
+    nowLine,
+    h("div", { class: "log follow", "data-scroll": "tr-log" }, job.lines.slice(-12).map((text) => h("div", { text: `– ${text}` }))),
+    h("div", { class: "grow-v" }), footer);
+}
+
+function stopDialog() {
+  const job = S.jobs.transcribe;
+  const close = () => { ui.stopAsk = false; draw(true); };
+  if (!job || (job.phase !== "running" && job.phase !== "queued")) { ui.stopAsk = false; return h("div"); }
+  const made = (job.parts || []).filter((p) => p.state === "ok").length;
+  const keep = job.parts && job.parts.length
+    ? (made ? `已經轉好的 ${made} 段會留在逐字稿裡，還沒轉的段落標「（還沒轉到這一段）」。` : "一段都還沒轉好，所以不會留下逐字稿。")
+    : "這個錄音還沒轉好，所以不會留下逐字稿。";
+  return h("div", { class: "overlay", onclick: (e) => { if (e.target.classList.contains("overlay")) close(); } },
+    h("div", { class: "dialog", role: "dialog", "aria-modal": "true" },
+      h("h3", { text: "要停止轉逐字稿嗎？" }),
+      h("p", { text: keep }),
+      h("p", { text: "停止之後要補，就要再轉一次整個錄音。" }),
+      h("div", { class: "row" },
+        h("button", { class: "btn", text: "繼續轉", "data-autofocus": true, onclick: close }),
+        h("button", { class: "btn danger", text: "停止", onclick: () => { ui.stopAsk = false; act("/api/jobs/transcribe/stop"); } }))));
+}
+
+async function loadText(path, force) {
+  const have = ui.texts[path];
+  if (have && (have.loading || (!force && !have.error))) return;
+  ui.texts[path] = { loading: true };
+  try {
+    const r = await api("/api/transcripts/read", { path });
+    ui.texts[path] = r && r.ok ? { text: r.text, chars: r.chars, truncated: r.truncated } : { error: (r && r.error) || "讀不到" };
+  } catch (e) {
+    ui.texts[path] = { error: "讀不到" };
+  }
+  ui.textsVer++;
+  draw(true);
+}
+
+async function copyText(path) {
+  try {
+    const r = await api("/api/transcripts/read", { path, full: true });
+    if (!r || !r.ok) throw new Error("read");
+    try {
+      await navigator.clipboard.writeText(r.text);
+    } catch (e) {
+      const t = h("textarea", { style: { position: "fixed", left: "-9999px" } });
+      t.value = r.text;
+      document.body.append(t);
+      t.select();
+      const ok = document.execCommand("copy");
+      t.remove();
+      if (!ok) throw e;
+    }
+    ui.copied = path;
+    draw(true);
+    setTimeout(() => { if (ui.copied === path) { ui.copied = ""; draw(true); } }, 2500);
+  } catch (e) {
+    ui.banner = { tone: "bad", icon: "!", title: "複製不了", text: "可以按「打開逐字稿」，在記事本裡全選、複製。" };
+    draw(true);
+  }
+}
+
+// 逐字稿的樣子：「──── 時間 ────」分隔線、[00:12:34] 淡色、「說話者 1：」粗體、沒轉出來的段落黃底
+const SPEAKER = /^((?:\[[\d:]+\]\s*)?)([^\s：:\[\]]{1,15}(?:\s?\d{1,2})?[：:])?\s*(.*)$/;
+function docView(path) {
+  const t = ui.texts[path];
+  if (!t || t.loading) return h("div", { class: "doc-view muted" }, "讀取中…");
+  if (t.error) return h("div", { class: "doc-view muted", text: t.error });
+  const key = `${path}|${t.chars}|${t.text.length}`;
+  if (docs.has(key)) return docs.get(key);
+  const out = h("div", { class: "doc-view", "data-scroll": `doc:${path}`, tabindex: "0" });
+  for (const raw of t.text.split(/\r?\n/)) {
+    const line = raw.trim();
+    if (!line) continue;
+    const div = /^─+\s*(.+?)\s*─+$/.exec(line);
+    if (div) { out.append(h("div", { class: "divider", text: div[1] })); continue; }
+    if (/^（(這一段沒轉出來|還沒轉到這一段)）$/.test(line)) { out.append(h("div", { class: "gap", text: line })); continue; }
+    const m = SPEAKER.exec(line);
+    out.append(h("p", {}, m[1] ? h("span", { class: "t", text: m[1].trim() }) : null,
+      m[2] ? h("span", { class: "who", text: m[2] }) : null, m[3]));
+  }
+  if (t.truncated) out.append(h("p", { class: "muted small", text: "（畫面上只放前面的部分；按「打開逐字稿」看整份）" }));
+  docs.clear();
+  docs.set(key, out);
+  return out;
+}
+
+function transcriptDonePage(job) {
+  const tr = job.transcript;
+  loadText(tr.path);
+  const parts = job.parts || [];
+  const missing = job.missing || [];
+  let title = "逐字稿好了！";
+  if (job.stopped) title = "停止了";
+  else if (missing.length) title = `好了，少了 ${missing.length} 段`;
+  const meta = [job.stopped ? `轉好 ${job.made} / ${job.total} 段` : "", job.winner, job.took ? `用了 ${job.took}` : ""]
+    .filter(Boolean).join(" · ");
+  const warn = [];
+  if (missing.length && !job.stopped) {
+    const which = missing.length > 3 ? `${missing.length} 段` : `第 ${missing.map((p) => p.index).join("、")} 段`;
+    warn.push(h("div", { class: "banner warn small-banner" }, h("span", { class: "icon", text: "⚠" }),
+      h("div", {}, h("b", { text: `${which}沒轉出來` }), "黃底的地方。可以晚一點再轉一次整個錄音（新的會存成 -2）。")));
+  }
+  if (job.stopped) {
+    warn.push(h("div", { class: "banner warn small-banner" }, h("span", { class: "icon", text: "■" }),
+      h("div", {}, h("b", { text: `還有 ${job.total - job.made} 段沒轉` }), "要補的話，再轉一次整個錄音。")));
+  }
+  if (job.incomplete) {
+    warn.push(h("div", { class: "banner warn small-banner" }, h("span", { class: "icon", text: "⚠" }),
+      h("div", {}, h("b", { text: "逐字稿可能少了後面的部分" }), "請它接著寫了很多次，還是沒寫到錄音結束。可以再轉一次比對。")));
+  }
+  const again = missing.length || job.stopped || job.incomplete;
+  const notes = [];
+  if (parts.length) notes.push("ⓘ 說話者是一段一段編號的：不同段的「說話者 1」不一定是同一個人。");
+  if (job.gemini) notes.push("ⓘ 每次轉都不太一樣，重要的會議可以再轉一次比對。");
+  const t = ui.texts[tr.path];
+  const chars = (t && t.chars) || tr.chars;
+  const head = [chars ? charsText(chars) : "",
+    parts.length ? (job.stopped ? `轉好 ${job.made} / ${parts.length} 段` : `${parts.length} 段${missing.length ? `（少 ${missing.length} 段）` : ""}`) : ""]
+    .filter(Boolean).join(" · ");
+  return h("div", { class: "done-page" },
+    h("div", { class: "doc-wrap" },
+      h("div", { class: "doc-head" }, h("b", { text: tr.name }), h("span", { class: "muted small", text: head })),
+      docView(tr.path)),
+    h("div", { class: "side" },
+      ui.banner ? bannerEl(ui.banner, () => { ui.banner = null; draw(true); }) : null,
+      h("div", {}, h("h2", { text: title }), h("div", { class: "muted small", text: meta })),
+      ...warn,
+      h("div", { class: "small muted fname", text: `檔名：${tr.name}${tr.next_to_audio ? "（存在錄音旁邊）" : ""}`, title: tr.path }),
+      h("button", { class: "btn primary big", "data-autofocus": true, onclick: () => act("/api/transcripts/open", { path: tr.path }) }, "打開逐字稿"),
+      again ? h("button", { class: "btn", disabled: ui.busy, onclick: () => startTranscribe(true) }, "再轉一次整個錄音") : null,
+      h("button", { class: "btn", onclick: () => copyText(tr.path) }, ui.copied === tr.path ? "複製好了" : "複製全部文字"),
+      h("button", { class: "btn", onclick: () => act("/api/transcripts/reveal", { path: tr.path }) }, "打開資料夾"),
+      h("button", { class: "btn ghost", onclick: () => anotherRecording() }, "轉另一個錄音"),
+      notes.length ? h("div", { class: "side-note" }, notes.map((n) => h("div", { text: n }))) : null));
+}
+
+// 最近的逐字稿：點一下放大預覽
+function transcriptViewer() {
+  const t = ui.tview;
+  const close = () => { ui.tview = null; draw(true); };
+  const got = ui.texts[t.path];
+  const meta = [whenLabel(t.at), got && got.chars ? charsText(got.chars) : t.chars ? charsText(t.chars) : "", shortPath(t.folder)]
+    .filter(Boolean).join(" · ");
+  return h("div", { class: "overlay", onclick: (e) => { if (e.target.classList.contains("overlay")) close(); } },
+    h("div", { class: "viewer", role: "dialog", "aria-modal": "true", "aria-label": t.name },
+      h("div", { class: "doc-head" }, h("b", { text: t.name }), h("span", { class: "muted small ellipsis", text: meta })),
+      docView(t.path),
+      h("div", { class: "row viewer-bar" },
+        h("button", { class: "btn", onclick: () => act("/api/transcripts/open", { path: t.path }) }, "打開逐字稿"),
+        h("button", { class: "btn", onclick: () => copyText(t.path) }, ui.copied === t.path ? "複製好了" : "複製全部文字"),
+        h("button", { class: "btn", onclick: () => act("/api/transcripts/reveal", { path: t.path }) }, "打開資料夾"),
+        h("span", { class: "grow" }),
+        h("button", { class: "btn ghost", "data-autofocus": true, onclick: close }, "關閉"))));
+}
+
+function selectingText() {
+  const sel = document.getSelection();
+  if (!sel || sel.isCollapsed || !sel.anchorNode) return false;
+  const el = sel.anchorNode.nodeType === 1 ? sel.anchorNode : sel.anchorNode.parentElement;
+  return Boolean(el && el.closest(".doc-view"));
 }
 
 // ----- 最近的作品：放大來看 -----

@@ -1,0 +1,358 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<title>逐字稿：沒轉出來、停止</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+  :root {
+    --bg: #FBF8F3;          /* 視窗底色：暖白 */
+    --surface: #FFFFFF;     /* 卡片 */
+    --line: #E8E1D7;        /* 分隔線、外框 */
+    --ink: #2B2620;         /* 主要文字 */
+    --ink-soft: #6E6359;    /* 次要文字 */
+    --brand: #C4502C;       /* 主要按鈕（白字對比 4.6:1） */
+    --brand-hover: #A9431F;
+    --brand-soft: #FCEAE3;
+    --teal: #1E7770;        /* 次要強調、連結 */
+    --teal-soft: #E2F2EF;
+    --ok: #2E9A58;          /* 剩 40% 以上 */
+    --warn: #D69A00;        /* 剩 15～40% */
+    --bad: #CF4242;         /* 剩 15% 以下、用完 */
+    --off: #BDB4AA;         /* 看不到、停用 */
+    --radius: 16px;
+    --shadow: 0 1px 2px rgba(60, 40, 20, .06), 0 4px 16px rgba(60, 40, 20, .06);
+    --font: "Microsoft JhengHei UI", "Microsoft JhengHei", "Noto Sans TC", "PingFang TC", sans-serif;
+  }
+  * { box-sizing: border-box; }
+
+
+  /* ---------- 視窗外框（Chrome App 模式：只有標題列，沒有網址列） ---------- */
+  .window { width: 1100px; height: 720px; background: var(--bg); border-radius: 10px; overflow: hidden;
+            box-shadow: 0 12px 40px rgba(40, 25, 10, .18); display: flex; flex-direction: column; position: relative;
+            font-size: 17px; line-height: 1.6; }
+  .titlebar { height: 32px; background: #F1ECE4; display: flex; align-items: center; padding: 0 12px; gap: 8px;
+              font-size: 13px; color: #5B5148; flex: none; }
+  .titlebar img { width: 16px; height: 16px; border-radius: 4px; }
+  .titlebar .ctl { margin-left: auto; letter-spacing: 18px; color: #8A7F74; }
+
+  .appbar { height: 64px; display: flex; align-items: center; padding: 0 28px; gap: 28px; flex: none;
+            border-bottom: 1px solid var(--line); background: var(--surface); }
+  .logo { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 22px; }
+  .logo img { width: 36px; height: 36px; border-radius: 9px; }
+  .tabs { display: flex; gap: 6px; background: #F4EFE8; padding: 4px; border-radius: 12px; }
+  .tab { padding: 6px 22px; border-radius: 9px; font-size: 17px; color: var(--ink-soft); }
+  .tab.on { background: #fff; color: var(--ink); font-weight: 700; box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+  .appbar .right { margin-left: auto; font-size: 14px; color: var(--ink-soft); display: flex; align-items: center; gap: 8px; }
+
+  .body { flex: 1; display: grid; grid-template-columns: 1fr 340px; gap: 24px; padding: 24px 28px; min-height: 0; }
+  .body.single { grid-template-columns: 1fr; }
+  .col { display: flex; flex-direction: column; gap: 20px; min-height: 0; }
+
+  .card { background: var(--surface); border-radius: var(--radius); box-shadow: var(--shadow); padding: 22px 24px; }
+  .card h3 { margin: 0 0 12px; font-size: 20px; }
+  .muted { color: var(--ink-soft); }
+  .small { font-size: 14px; }
+
+  textarea, .input { width: 100%; border: 2px solid var(--line); border-radius: 12px; padding: 12px 14px; font: inherit;
+                     font-size: 18px; color: var(--ink); background: #FFFDFB; resize: none; }
+  textarea::placeholder { color: #A99E93; }
+  .row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+  .label { font-size: 15px; color: var(--ink-soft); min-width: 64px; }
+  .chip { border: 2px solid var(--line); border-radius: 999px; padding: 5px 16px; font-size: 16px; background: #fff; }
+  .chip.on { border-color: var(--teal); background: var(--teal-soft); color: var(--teal); font-weight: 700; }
+  .select { border: 2px solid var(--line); border-radius: 10px; padding: 5px 14px; font-size: 16px; background: #fff; }
+  .select::after { content: " ▾"; color: var(--ink-soft); }
+
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 48px; padding: 0 24px;
+         border-radius: 12px; font-size: 18px; font-weight: 700; border: 2px solid var(--line); background: #fff; color: var(--ink);
+         white-space: nowrap; flex-shrink: 0; } /* 按鈕字不換行、不被擠扁 */
+  .btn.primary { background: var(--brand); border-color: var(--brand); color: #fff; }
+  .btn.big { min-height: 56px; font-size: 20px; padding: 0 36px; }
+  .btn.ghost { border-color: transparent; background: transparent; color: var(--teal); }
+  .btn.danger { background: var(--bad); border-color: var(--bad); color: #fff; }
+  .btn.dashed { border-style: dashed; color: var(--teal); background: transparent; width: 100%; }
+  .btn[disabled] { opacity: .45; }
+  .hint { font-size: 14px; color: var(--ink-soft); display: flex; gap: 6px; align-items: center; }
+
+  /* ---------- 帳號卡片 ---------- */
+  .acct { background: var(--surface); border-radius: var(--radius); box-shadow: var(--shadow); padding: 16px 18px; }
+  .acct-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+  .acct-name { font-weight: 700; font-size: 18px; }
+  .acct-head .more { margin-left: auto; font-size: 22px; color: var(--ink-soft); line-height: 1; padding: 0 4px; }
+  .svc { margin-top: 8px; }
+  .svc-top { display: flex; align-items: baseline; gap: 8px; font-size: 15px; }
+  .svc-name { font-weight: 700; min-width: 58px; }
+  .plan { font-size: 12px; color: var(--ink-soft); border: 1px solid var(--line); border-radius: 6px; padding: 0 6px; }
+  .svc-word { margin-left: auto; font-weight: 700; font-size: 15px; }
+  .bar { height: 10px; border-radius: 999px; background: #EFE9E1; overflow: hidden; margin: 5px 0 2px; }
+  .bar > i { display: block; height: 100%; border-radius: 999px; }
+  .g > i { background: var(--ok); } .y > i { background: var(--warn); } .r > i { background: var(--bad); } .n > i { background: var(--off); }
+  /* 狀態字用深一點的綠、黃（白底對比 4.5 以上）；長條才用 --ok、--warn */
+  .word-g { color: #23804A; } .word-y { color: #8A6200; } .word-r { color: var(--bad); } .word-n { color: var(--ink-soft); }
+  .svc-foot { font-size: 13px; color: var(--ink-soft); }
+  .acct.off { opacity: .55; }
+  .tag { font-size: 12px; border-radius: 6px; padding: 1px 8px; background: #F1ECE5; color: var(--ink-soft); }
+  .tag.warn { background: #FFF3D6; color: #8A6200; }
+
+  .menu { position: absolute; background: #fff; border-radius: 12px; box-shadow: 0 8px 30px rgba(0,0,0,.16); padding: 6px; width: 200px; }
+  .menu div { padding: 10px 14px; border-radius: 8px; font-size: 16px; }
+  .menu div:hover, .menu .hl { background: #F6F1EA; }
+  .menu .del { color: var(--bad); }
+
+  /* ---------- 作品 ---------- */
+  .works { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+  .works.fill { flex: 1; min-height: 0; }
+  .works.fill .thumb { aspect-ratio: auto; height: 100%; min-height: 80px; }
+  .thumb { aspect-ratio: 4 / 3; border-radius: 12px; position: relative; overflow: hidden; }
+  .thumb img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+  .thumb span { position: absolute; left: 8px; bottom: 6px; font-size: 12px; color: #fff; text-shadow: 0 1px 3px rgba(0,0,0,.5); }
+  .thumb.vid::after { content: "▶"; position: absolute; inset: 0; display: grid; place-items: center; font-size: 30px; color: rgba(255,255,255,.92); }
+
+  /* ---------- 置中的大畫面（空狀態、錯誤、步驟） ---------- */
+  .center { display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; gap: 14px; height: 100%; }
+  .center img { width: 210px; height: 210px; object-fit: contain; mix-blend-mode: multiply; } /* 插圖是白底，multiply 讓白底融進奶油色背景 */
+  .center h2 { margin: 0; font-size: 28px; }
+  .center p { margin: 0; color: var(--ink-soft); font-size: 18px; max-width: 560px; }
+
+  .steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; margin: 8px 0 4px; }
+  .step { background: var(--surface); border-radius: var(--radius); box-shadow: var(--shadow); padding: 22px; position: relative; }
+  .step .num { width: 44px; height: 44px; border-radius: 50%; background: var(--teal); color: #fff; font-weight: 700;
+               font-size: 22px; display: grid; place-items: center; margin-bottom: 10px; }
+  .step.done .num { background: var(--ok); }
+  .step h4 { margin: 0 0 6px; font-size: 20px; }
+  .step p { margin: 0; font-size: 15px; color: var(--ink-soft); }
+  .step .opt { position: absolute; top: 22px; right: 20px; }
+  .waitbar { display: flex; align-items: center; gap: 14px; background: var(--teal-soft); color: var(--teal);
+             border-radius: 14px; padding: 14px 20px; font-size: 18px; font-weight: 700; }
+  .spin { width: 22px; height: 22px; border-radius: 50%; border: 3px solid rgba(30,119,112,.25); border-top-color: var(--teal); flex: none; }
+
+  .progress { height: 10px; border-radius: 999px; background: #EFE9E1; overflow: hidden; }
+  .progress > i { display: block; height: 100%; width: 38%; border-radius: 999px; background: var(--teal); margin-left: 20%; }
+  .log { font-size: 15px; color: var(--ink-soft); display: flex; flex-direction: column; gap: 4px; }
+  .log .ok { color: var(--ok); } .log .now { color: var(--ink); font-weight: 700; }
+
+  .banner { border-radius: 14px; padding: 16px 20px; display: flex; gap: 14px; align-items: flex-start; font-size: 16px; }
+  .banner.bad { background: #FDECEC; color: #8E2B2B; }
+  .banner.warn { background: #FFF5DB; color: #6E5000; }
+  .banner.info { background: var(--teal-soft); color: #165C56; }
+  .banner b { display: block; font-size: 18px; margin-bottom: 2px; }
+  .banner .icon { font-size: 26px; line-height: 1.2; }
+  .banner .act { margin-left: auto; align-self: center; }
+
+  .overlay { position: absolute; inset: 32px 0 0 0; background: rgba(43, 38, 32, .38); display: grid; place-items: center; }
+  .dialog { background: #fff; border-radius: 20px; padding: 28px 32px; width: 520px; box-shadow: 0 20px 60px rgba(0,0,0,.25); }
+  .dialog h3 { margin: 0 0 10px; font-size: 24px; }
+  .dialog p { margin: 0 0 8px; color: var(--ink-soft); }
+  .dialog .row { justify-content: flex-end; margin-top: 22px; }
+
+  .preview { flex: 1; border-radius: var(--radius); min-height: 0; display: grid; place-items: center; overflow: hidden; background: #EFE9E1; position: relative; }
+  .preview img { width: 100%; height: 100%; object-fit: contain; display: block; }
+  .preview img.fill { position: absolute; inset: 0; object-fit: cover; }
+  .check { width: 76px; height: 76px; border-radius: 50%; background: var(--ok); color: #fff; font-size: 44px; display: grid; place-items: center; }
+  .xmark { width: 76px; height: 76px; border-radius: 50%; background: var(--warn); color: #fff; font-size: 44px; display: grid; place-items: center; }
+  .result-list { text-align: left; background: #fff; border-radius: 14px; box-shadow: var(--shadow); padding: 16px 22px; min-width: 460px; font-size: 18px; }
+  .result-list div { display: flex; gap: 10px; padding: 4px 0; }
+  .viewer { background: #fff; border-radius: 20px; padding: 18px; width: 860px; box-shadow: 0 20px 60px rgba(0,0,0,.25);
+            display: flex; flex-direction: column; gap: 14px; }
+  .viewer .preview { height: 470px; flex: none; }
+  /* ---------- 稿子外框（票號、標題、說明） ---------- */
+  body { margin: 0; }
+  .sheet { width: 1140px; box-sizing: border-box; padding: 16px 20px 22px; background: #E9E4DC; font-family: var(--font); color: var(--ink); }
+  .sheet-head { display: flex; align-items: center; gap: 10px; }
+  .tkt { padding: 2px 10px; border-radius: 999px; border: 2px solid var(--ink); background: var(--brand-soft); font-size: 14px; font-weight: 700; }
+  .sheet-head h2 { margin: 0; font-size: 22px; }
+  .sheet-desc { margin: 4px 0 12px; font-size: 15px; color: var(--ink-soft); }
+  .notes { margin-top: 14px; background: #fff; border-radius: 12px; padding: 12px 20px; font-size: 15px; line-height: 1.7; color: #4A423A; }
+  .notes ul { margin: 4px 0; padding-left: 20px; }
+
+  
+  /* ---------- 好幾個視窗排一排 ---------- */
+  .pair { display: flex; gap: 40px; align-items: flex-start; }
+  .pair > div > .cap { font-size: 16px; font-weight: 700; margin: 0 0 8px 4px; }
+  .grow { margin-left: auto; }
+  .lang { display: inline-flex; align-items: center; gap: 6px; border: 2px solid var(--line); border-radius: 10px; padding: 2px 10px;
+          font-size: 14px; color: var(--ink); background: #fff; white-space: nowrap; }
+  .lang.on { border-color: var(--teal); background: var(--teal-soft); color: var(--teal); }
+  .tab { position: relative; }
+  .tab-dot { position: absolute; top: 6px; right: 8px; width: 8px; height: 8px; border-radius: 50%; background: var(--teal); }
+  .acct.working { outline: 3px solid var(--teal); }
+  .tag.work { background: var(--teal-soft); color: var(--teal); }
+
+  /* ---------- #25 逐字稿 ---------- */
+  .pick { display: flex; align-items: center; gap: 16px; border: 2px dashed #D6CCBF; border-radius: 14px; padding: 12px 16px; background: #FFFDFB; }
+  .pick.has { border-style: solid; border-color: var(--line); }
+  .pick .mic { width: 48px; height: 48px; border-radius: 12px; background: var(--teal-soft); display: grid; place-items: center; font-size: 26px; flex: none; }
+  .pick .what { flex: 1; min-width: 0; }
+  .pick .fname { font-weight: 700; font-size: 18px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pick .sub { font-size: 14px; color: var(--ink-soft); }
+  .pick .btn { min-height: 44px; }
+  .note-in { flex: 1; min-width: 0; font-size: 16px !important; padding: 8px 12px !important; }
+  .card.fill { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  .works-empty { flex: 1; display: flex; align-items: center; justify-content: center; gap: 24px; }
+  .works-empty img { width: 140px; height: 140px; object-fit: contain; mix-blend-mode: multiply; }
+  .works-empty h3 { margin: 0 0 4px !important; }
+  .works-empty p { margin: 0; }
+  .tlist { display: flex; flex-direction: column; gap: 8px; }
+  .trow { display: flex; align-items: center; gap: 12px; padding: 6px 12px; border: 1px solid var(--line); border-radius: 12px; background: #FFFDFB; }
+  .trow .doc { width: 30px; height: 38px; border-radius: 5px; border: 2px solid #D6CCBF; background:
+               repeating-linear-gradient(#fff 0 7px, #E8E1D7 7px 9px) content-box; padding: 6px 5px; flex: none; }
+  .trow .tmain { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.35; }
+  .trow .tmain b { font-size: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .trow .when { font-size: 13px; color: var(--ink-soft); white-space: nowrap; }
+  .trow.on { outline: 3px solid rgba(30, 119, 112, .35); }
+
+  .job-card { gap: 14px; }
+  .job-card h3 { margin: 0; }
+  .prompt-line { font-size: 18px; color: var(--ink-soft); }
+  .count-row { display: flex; align-items: baseline; gap: 10px; }
+  .count-row b { font-size: 16px; }
+  .timeline { display: flex; gap: 5px; }
+  .seg { flex: 1; height: 44px; border-radius: 9px; display: grid; place-items: center; font-size: 15px; font-weight: 700; }
+  .seg.ok { background: #DDF1E4; color: #23804A; }
+  .seg.now { background: var(--teal); color: #fff; }
+  .seg.wait { background: #F6F2EC; color: #A99E93; border: 2px dashed #DDD3C7; }
+  .seg.failed { background: #FFF3D6; color: #8A6200; }
+  .tl-axis { display: flex; justify-content: space-between; font-size: 13px; color: var(--ink-soft); margin-top: -8px; }
+  .nowline { font-size: 16px; font-weight: 700; }
+  .fail-head { display: flex; gap: 16px; align-items: flex-start; }
+  .fail-head .xmark { width: 56px; height: 56px; font-size: 32px; flex: none; }
+  .fail-head h3 { margin: 0 0 2px !important; }
+  .link { color: var(--teal); text-decoration: underline; }
+
+  .done { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 24px; padding: 24px 28px; flex: 1; min-height: 0; }
+  .doc-wrap { display: flex; flex-direction: column; gap: 10px; min-height: 0; }
+  .doc-head { display: flex; align-items: baseline; gap: 12px; }
+  .doc-head b { font-size: 18px; }
+  .doc-view { flex: 1; min-height: 0; background: #fff; border-radius: var(--radius); box-shadow: var(--shadow); padding: 16px 24px;
+              overflow: hidden; font-size: 16px; line-height: 1.75; }
+  .doc-view p { margin: 0 0 4px; }
+  .doc-view .t { color: #A99E93; font-size: 13px; margin-right: 6px; }
+  .doc-view .who { font-weight: 700; color: var(--teal); }
+  .doc-view .divider { color: var(--ink-soft); font-size: 13px; font-weight: 700; display: flex; align-items: center; gap: 10px; margin: 8px 0 6px; }
+  .doc-view .divider::before, .doc-view .divider::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+  .doc-view .gap { background: #FFF5DB; color: #6E5000; border-radius: 8px; padding: 6px 12px; font-weight: 700; }
+  .side { display: flex; flex-direction: column; gap: 12px; justify-content: center; }
+  .side h2 { margin: 0; font-size: 26px; }
+  .side .btn { width: 100%; }
+  .side-note { font-size: 13px; color: var(--ink-soft); background: #F6F1EA; border-radius: 10px; padding: 8px 12px; line-height: 1.6; }
+  .small-banner { padding: 10px 14px; font-size: 15px; gap: 10px; }
+  .small-banner b { font-size: 16px; }
+  .small-banner .icon { font-size: 20px; }
+
+  /* ---------- #26 換語言 ---------- */
+  .langs { position: absolute; right: 18px; top: 92px; z-index: 5; background: #fff; border-radius: 14px; box-shadow: 0 8px 30px rgba(0,0,0,.18);
+           padding: 8px; width: 380px; display: grid; grid-template-columns: 1fr 1fr; gap: 2px; }
+  .langs div { padding: 8px 12px; border-radius: 8px; font-size: 16px; display: flex; align-items: center; gap: 8px; }
+  .langs .auto { grid-column: 1 / -1; border-bottom: 1px solid var(--line); border-radius: 8px 8px 0 0; color: var(--ink-soft); font-size: 15px; }
+  .langs .cur { background: var(--teal-soft); color: var(--teal); font-weight: 700; }
+  .langs .cur::after { content: "✓"; margin-left: auto; }
+  .window.ja { font-family: "Yu Gothic UI", "Meiryo UI", "Meiryo", sans-serif; }
+  .window.en { font-family: "Segoe UI", "Microsoft JhengHei UI", sans-serif; }
+</style>
+</helmet>
+<div class="sheet" style="width:2300px">
+  <div class="sheet-head"><span class="tkt">#25</span><h2>逐字稿：沒轉出來、要停止嗎</h2></div>
+  <p class="sheet-desc">出錯時說現在要做什麼；停止前先問一次，說清楚轉好的會留下來。</p>
+<div class="pair">
+<div><div class="cap">沒有轉出逐字稿</div>
+<div class="window ">
+  <div class="titlebar"><img src="/_blob/eaf55ec274b850834b21d465c0ff8e0c" alt="">AI 畫圖<span class="ctl">— ▢ ✕</span></div>
+  <div class="appbar"><div class="logo"><img src="/_blob/eaf55ec274b850834b21d465c0ff8e0c" alt="">AI 畫圖</div><div class="tabs"><div class="tab">畫圖</div><div class="tab">做影片</div><div class="tab on">逐字稿</div></div><div class="right">剩多少：3 分鐘前更新 · <span class="link">重新整理</span><span class="lang">🌐 繁體中文 ▾</span></div></div>
+  <div class="body">
+    <div class="col">
+      <div class="card fill job-card">
+        <div class="fail-head"><div class="xmark">!</div><div><h3>沒有轉出逐字稿</h3>
+          <div class="muted">每個帳號都試過了，都沒有轉出來。可能是額度用完了，或錄音的格式不支援。</div></div></div>
+        <div class="prompt-line">「訪談-王老師.m4a」18 分鐘</div>
+        <div class="log"><div>– Gemini 帳號 1（公司的）轉逐字稿中（17 MB），大約要等一兩分鐘…</div>
+          <div>– Gemini 帳號 1（公司的）：回的不是逐字稿（例如沒有收到錄音）</div><div>– Gemini 都沒有轉出逐字稿，改用 Muse 試試…</div>
+          <div>– Muse 帳號 1（公司的）：Muse 聽不了這麼長的錄音</div></div>
+        <div style="flex:1"></div>
+        <div class="row"><button class="btn primary big">再試一次</button><span class="btn ghost">選別的錄音</span><span class="grow"></span><span class="link small">詳細訊息</span></div>
+      </div>
+    </div>
+    <div class="col">
+      <div class="row"><h3 style="margin:0;font-size:20px">我的帳號</h3></div>
+      <div class="acct">
+        <div class="acct-head"><span class="acct-name">帳號 1（公司的）</span><span class="more">⋯</span></div>
+        <div class="svc"><div class="svc-top"><span class="svc-name">Muse</span><span class="plan">免費</span><span class="svc-word word-g">剩一半左右</span></div>
+          <div class="bar g"><i style="width:51%"></i></div><div class="svc-foot">每週恢復 · 12/17（四）</div></div>
+        <div class="svc"><div class="svc-top"><span class="svc-name">Gemini</span><span class="plan">Pro</span><span class="svc-word word-g">還很多</span></div>
+          <div class="bar g"><i style="width:80%"></i></div><div class="svc-foot">5 小時 99%、每週 80% · 12/20（日）</div></div>
+      </div>
+      <div class="acct">
+        <div class="acct-head"><span class="acct-name">帳號 2</span><span class="more">⋯</span></div>
+        <div class="svc"><div class="svc-top"><span class="svc-name">Muse</span><span class="plan">免費</span><span class="svc-word word-g">還很多</span></div>
+          <div class="bar g"><i style="width:90%"></i></div><div class="svc-foot">每週恢復 · 12/18（五）</div></div>
+        <div class="svc"><div class="svc-top"><span class="svc-name">Gemini</span><span class="svc-word word-n">沒有登入</span></div>
+          <div class="svc-foot">只用 Muse 可以不管 · <span class="link">登入</span></div></div>
+      </div>
+      <button class="btn dashed">＋ 新增帳號</button>
+    </div>
+  </div>
+</div>
+</div>
+<div><div class="cap">按「停止」：再確認一次</div>
+<div class="window ">
+  <div class="titlebar"><img src="/_blob/eaf55ec274b850834b21d465c0ff8e0c" alt="">AI 畫圖<span class="ctl">— ▢ ✕</span></div>
+  <div class="appbar"><div class="logo"><img src="/_blob/eaf55ec274b850834b21d465c0ff8e0c" alt="">AI 畫圖</div><div class="tabs"><div class="tab">畫圖</div><div class="tab">做影片</div><div class="tab on">逐字稿<span class=tab-dot></span></div></div><div class="right">剩多少：3 分鐘前更新 · <span class="link">重新整理</span><span class="lang">🌐 繁體中文 ▾</span></div></div>
+  <div class="body">
+    <div class="col">
+      <div class="card fill job-card">
+        <h3>轉逐字稿中，大約要等 7 到 13 分鐘…</h3>
+        <div class="prompt-line">「週會-1215.m4a」3 小時 11 分，切成 10 段，一段一段轉</div>
+        <div class="count-row"><b>轉好 3 / 10 段</b></div>
+        <div class="timeline"><div class="seg ok">✓</div><div class="seg ok">✓</div><div class="seg ok">✓</div><div class="seg now"></div><div class="seg wait">5</div><div class="seg wait">6</div><div class="seg wait">7</div><div class="seg wait">8</div><div class="seg wait">9</div><div class="seg wait">10</div></div>
+        <div style="flex:1"></div>
+        <div class="row"><span class="grow"></span><button class="btn">停止</button></div>
+      </div>
+    </div>
+    <div class="col">
+      <div class="row"><h3 style="margin:0;font-size:20px">我的帳號</h3></div>
+      <div class="acct working">
+        <div class="acct-head"><span class="acct-name">帳號 1（公司的）</span><span class="tag work">轉逐字稿中</span></div>
+        <div class="svc"><div class="svc-top"><span class="svc-name">Muse</span><span class="plan">免費</span><span class="svc-word word-g">剩一半左右</span></div>
+          <div class="bar g"><i style="width:51%"></i></div><div class="svc-foot">每週恢復 · 12/17（四）</div></div>
+        <div class="svc"><div class="svc-top"><span class="svc-name">Gemini</span><span class="plan">Pro</span><span class="svc-word word-g">還很多</span></div>
+          <div class="bar g"><i style="width:80%"></i></div><div class="svc-foot">5 小時 99%、每週 80% · 12/20（日）</div></div>
+      </div>
+      <div class="acct">
+        <div class="acct-head"><span class="acct-name">帳號 2</span><span class="more">⋯</span></div>
+        <div class="svc"><div class="svc-top"><span class="svc-name">Muse</span><span class="plan">免費</span><span class="svc-word word-g">還很多</span></div>
+          <div class="bar g"><i style="width:90%"></i></div><div class="svc-foot">每週恢復 · 12/18（五）</div></div>
+        <div class="svc"><div class="svc-top"><span class="svc-name">Gemini</span><span class="svc-word word-n">沒有登入</span></div>
+          <div class="svc-foot">只用 Muse 可以不管 · <span class="link">登入</span></div></div>
+      </div>
+      <button class="btn dashed">＋ 新增帳號</button>
+    </div>
+  </div>  <div class="overlay"><div class="dialog">
+    <h3>要停止轉逐字稿嗎？</h3>
+    <p>已經轉好的 3 段會留在逐字稿裡（週會-1215.txt），還沒轉的段落標「（還沒轉到這一段）」。</p>
+    <p>停止之後要補，就要再轉一次整個錄音。</p>
+    <div class="row"><button class="btn">繼續轉</button><button class="btn danger">停止</button></div>
+  </div></div>
+</div>
+</div>
+</div>
+  <div class="notes"><ul>
+<li>沒轉出來（結束代碼 1）：跟「沒有畫出來」同一個樣子：說可能的原因、列出試了什麼、「再試一次」「選別的錄音」，「詳細訊息」是 kit 的原始輸出。</li>
+<li>只有選了 Gemini 時、而且錄音不長（25 分鐘以內），才多一個「改用 Muse」（Muse 只能轉很短的錄音，長的給它也是白等）。</li>
+<li>沒有可以用的帳號、每個帳號都停用了：跟畫圖一樣的標題和說明。</li>
+<li>找不到錄音檔（搬走、刪掉了）：上面紅色提示「找不到這個錄音檔」，回到選錄音。</li>
+<li>「停止」：先問這個對話框，預設的按鈕是「繼續轉」（不會出事的那個），Esc、點旁邊暗的地方也是繼續轉。</li>
+<li>按「停止」：把 kit 的程式整個停掉（taskkill /T）。已經轉好的段落 kit 一段一段存好了，所以停掉也留得下來；一段都還沒轉好就回到首頁，提示「停止了」。</li>
+</ul></div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":2300,"height":1048}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

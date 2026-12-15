@@ -14,6 +14,8 @@ from pathlib import Path
 HOME = Path(tempfile.mkdtemp(prefix="kit-test-"))
 atexit.register(shutil.rmtree, HOME, ignore_errors=True)
 os.environ["AI_CHROME_PROFILE"] = str(HOME / ".ai-chrome")
+os.environ["AI_KIT_HOME"] = str(HOME / ".ai-image-kit")  # 自動更新的紀錄、最近的逐字稿
+os.environ.setdefault("AI_KIT_NO_AUTO_UPDATE", "1")
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
 
 import accounts  # noqa: E402

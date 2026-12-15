@@ -14,6 +14,8 @@ PICTURES = {
     "login": "empty-accounts.webp",
     "draw": "site-draw.webp",
     "video": "site-video.webp",
+    "transcribe": "empty-transcripts.webp",
+    "lang": "site-lang.webp",
     "accounts": "site-accounts.webp",
     "errors": "locked.webp",
 }

@@ -25,6 +25,9 @@
 視窗程式（tools/app.py）跑 draw、video（MCP 服務還有 transcribe）時會設環境變數 AI_KIT_EVENTS=1：進度改成一行一個 JSON 印到 stdout
 （{"say": 訊息}、{"step": 種類, "account": 編號, "via": 服務}、{"notice": 自動更新的訊息}、最後 {"done": 結束代碼, "files": [檔案]}），
 其他輸出（muse-cli 的回覆這些）改印到 stderr。一次畫好幾張時，跟某一張有關的 step 多一個 "item"（第幾張，從 1 算；種類見 runner.py）。
+逐字稿（#25）另外有：{"stage": "split"}（先看錄音多長、要不要切）、
+{"parts": [{"start": 秒, "length": 秒}, …], "duration": 秒}（長錄音切成幾段；之後每一段的 step 都帶 "item"＝第幾段）、
+{"part_done": 第幾段, "ok": true/false}、{"saved": 逐字稿的路徑}（長錄音每轉好一段就先存一次）。
 """
 import json
 import os
@@ -58,18 +61,24 @@ def emit(**event) -> None:
 
 
 def _make(via: str, prompts: list[str], job: str = "draw", files: list[Path] | None = None,
-          out_dir: Path = runner.IMG, last: bool = True) -> int:
+          out_dir: Path = runner.IMG, last: bool = True, got: list | None = None) -> int:
     """畫一張（make）或好幾張（make_many）。結束代碼：0＝都做好了、2＝做好一部分、1＝都沒有。
-    files：參考圖（draw）或錄音（transcribe）。last＝False：沒做出來的話還會換別的服務再試（先不送 done）"""
+    files：參考圖（draw）或錄音（transcribe）。last＝False：沒做出來的話還會換別的服務再試（先不送 done）。
+    got：給一個 list 的話，做好的檔案加進去"""
     svc = get(via)
     if EVENTS is None:
-        return runner.make_many(svc, prompts, job=job, files=files, out_dir=out_dir)[0]
+        code, made = runner.make_many(svc, prompts, job=job, files=files, out_dir=out_dir)
+        if got is not None:
+            got += made
+        return code
 
     def step(kind: str, n: int | None = None, item: int | None = None, **extra) -> None:
         emit(step=kind, account=n, via=svc.key, **({"item": item} if item is not None else {}), **extra)
 
     code, made = runner.make_many(svc, prompts, say=lambda msg: emit(say=msg), job=job, step=step, files=files,
                                   out_dir=out_dir)
+    if got is not None:
+        got += made
     if last or code == 0:
         emit(done=code, files=[str(p) for p in made])
     return code
@@ -211,6 +220,8 @@ def cmd_transcribe(args: list[str]) -> int:
     out_dir = audio.parent if _writable(audio.parent) else runner.IMG
     long_ok = [s for s in order if s.makes_transcript and s.transcribe_long]
     if long_ok:  # 很長的錄音整個丟過去會少一大段：先切成幾段（不長就不切）
+        if EVENTS is not None:
+            emit(stage="split")
         work = Path(tempfile.mkdtemp(prefix="ai-kit-split-"))
         try:
             duration, parts, why = transcript.split_audio(audio, work)
@@ -220,13 +231,15 @@ def cmd_transcribe(args: list[str]) -> int:
                 return _transcribe_parts(audio, duration, parts, note, long_ok, out_dir)
         finally:
             shutil.rmtree(work, ignore_errors=True)
-    code = 1
+    code, made = 1, []
     for i, svc in enumerate(order):
         if i:
             _say(f"\n改用 {svc.name} 再轉一次…")
-        code = _make(svc.key, [note], job="transcribe", files=[audio], out_dir=out_dir, last=i == len(order) - 1)
+        code = _make(svc.key, [note], job="transcribe", files=[audio], out_dir=out_dir, last=i == len(order) - 1, got=made)
         if code == 0:
             break
+    for path in made:  # 視窗的「最近的逐字稿」
+        transcript.remember(path, audio)
     return code
 
 
@@ -243,6 +256,8 @@ def _transcribe_parts(audio: Path, duration: float | None, parts: list, note: st
     total = len(parts)
     minutes = round(parts[0].length / 60)
     lo, hi = transcript.wait_minutes(duration or parts[-1].end)
+    if EVENTS is not None:
+        emit(parts=[{"start": round(p.start, 3), "length": round(p.length, 3)} for p in parts], duration=duration)
     _say(f"錄音有 {transcript.length_text(duration or parts[-1].end)}，整個一次轉會少一大段：切成 {total} 段"
          f"（一段大約 {minutes} 分鐘），一段一段轉，大約要等 {lo} 到 {hi} 分鐘。")
     texts: list[str | None] = []
@@ -266,12 +281,18 @@ def _transcribe_parts(audio: Path, duration: float | None, parts: list, note: st
                 text = made[0].read_text(encoding="utf-8-sig")
                 break
         texts.append(text)
+        if EVENTS is not None:
+            emit(part_done=i, ok=bool(text))
         if text or path:  # 先存一次：還沒轉到的段落標「還沒轉」
             body = transcript.assemble(parts, texts, waiting="（還沒轉到這一段）")
             if path is None:
                 path = transcript.save(audio, body, out_dir)
+                if EVENTS is not None:
+                    emit(saved=str(path))  # 視窗按「停止」時，轉好的段落在這裡
             else:
                 path.write_text(body, encoding="utf-8-sig")
+            transcript.remember(path, audio, parts=total, missing=[k for k, t in enumerate(texts, 1) if not t],
+                                pending=total - len(texts))
     missing = [i for i, t in enumerate(texts, 1) if not t]
     if path is None:
         _say(f"\n{total} 段都沒有轉出逐字稿：可能是額度用完了，或錄音的格式不支援。")
