@@ -17,6 +17,17 @@
   --shadow: 0 1px 2px rgba(60, 40, 20, .06), 0 4px 16px rgba(60, 40, 20, .06);
   --font: "Microsoft JhengHei UI", "Microsoft JhengHei", "Noto Sans TC", "PingFang TC", sans-serif;
 }
+/* 字型照語言換（Windows 內建的）：<html lang> 是 app.js 依視窗的語言設的 */
+:root:not(:lang(zh)):not(:lang(ja)):not(:lang(ko)):not(:lang(th)) { --font: "Segoe UI", "Microsoft JhengHei UI", sans-serif; }
+:root:lang(zh-CN) { --font: "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", sans-serif; }
+:root:lang(ja) { --font: "Yu Gothic UI", "Meiryo UI", "Meiryo", sans-serif; }
+:root:lang(ko) { --font: "Malgun Gothic", "맑은 고딕", sans-serif; }
+:root:lang(th) { --font: "Leelawadee UI", "Segoe UI", sans-serif; }
+/* 逐字稿照它自己是哪種字選字型（app.js 的 textLang） */
+.doc-view[lang="zh-TW"] { font-family: "Microsoft JhengHei UI", "Microsoft JhengHei", sans-serif; }
+.doc-view[lang="zh-CN"] { font-family: "Microsoft YaHei UI", "Microsoft YaHei", sans-serif; }
+.doc-view[lang="ja"] { font-family: "Yu Gothic UI", "Meiryo UI", "Meiryo", sans-serif; }
+.doc-view[lang="ko"] { font-family: "Malgun Gothic", "맑은 고딕", sans-serif; }
 * { box-sizing: border-box; }
 html, body { height: 100%; }
 body { margin: 0; background: var(--bg); font-family: var(--font); color: var(--ink); font-size: 17px; line-height: 1.6;
@@ -35,6 +46,20 @@ button { cursor: pointer; }
 .tab.on { background: #fff; color: var(--ink); font-weight: 700; box-shadow: 0 1px 3px rgba(0,0,0,.08); }
 .tab-dot { position: absolute; top: 6px; right: 8px; width: 8px; height: 8px; border-radius: 50%; background: var(--teal); }
 .appbar .right { margin-left: auto; font-size: 14px; color: var(--ink-soft); display: flex; align-items: center; gap: 8px; }
+/* 換語言（#26）：右上角「🌐 English ▾」，選單一行兩個語言 */
+.lang-slot { position: relative; flex: none; }
+.appbar .right + .lang-slot { margin-left: -12px; }
+.lang { display: inline-flex; align-items: center; gap: 6px; border: 2px solid var(--line); border-radius: 10px; padding: 2px 10px;
+        font-size: 14px; color: var(--ink); background: #fff; white-space: nowrap; min-height: 34px; }
+.lang:hover, .lang.on { border-color: var(--teal); background: var(--teal-soft); color: var(--teal); }
+.langs { position: absolute; right: 0; top: calc(100% + 8px); z-index: 20; background: #fff; border-radius: 14px;
+         box-shadow: 0 8px 30px rgba(0,0,0,.18); padding: 8px; width: 380px; display: grid; grid-template-columns: 1fr 1fr; gap: 2px; }
+.langs button { padding: 8px 12px; border-radius: 8px; font-size: 16px; display: flex; align-items: center; gap: 8px; border: 0;
+                background: none; color: var(--ink); text-align: left; }
+.langs button:hover, .langs button:focus-visible { background: #F6F1EA; }
+.langs .auto { grid-column: 1 / -1; border-bottom: 1px solid var(--line); border-radius: 8px 8px 0 0; color: var(--ink-soft); font-size: 15px; }
+.langs .cur { background: var(--teal-soft); color: var(--teal); font-weight: 700; }
+.langs .cur::after { content: "✓"; margin-left: auto; }
 main { flex: 1; min-height: 0; overflow: auto; }
 
 .page { padding: 24px 28px; display: flex; flex-direction: column; gap: 20px; }
@@ -92,6 +117,8 @@ main { flex: 1; min-height: 0; overflow: auto; }
 .tag.busy { background: var(--teal-soft); color: var(--teal); }
 .add-tile { min-height: 120px; width: 100%; height: 100%; }
 .btn.wide { width: 100%; }
+/* 別的語言的字比較長：右邊那一欄、整排寬的按鈕可以換行，不要超出去 */
+.side .btn, .btn.wide { white-space: normal; text-align: center; line-height: 1.25; padding-top: 6px; padding-bottom: 6px; }
 .acct.working { outline: 3px solid var(--teal); }
 .tag.work { background: var(--teal-soft); color: var(--teal); }
 

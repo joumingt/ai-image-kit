@@ -1,21 +1,22 @@
 <!DOCTYPE html>
-<html lang="zh-Hant">
+<html lang="{{lang}}">
 <head>
 <meta charset="utf-8">
-<title>AI 畫圖</title>
+<title>{{title}}</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="icon" href="/ui/icon.ico">
 <link rel="stylesheet" href="/ui/app.css">
 <script src="/ui/app.js" defer></script>
 </head>
 <body>
-<!-- 畫面照 docs/設計稿/ 的稿子；內容由 app.js 依 /api/state 畫出來 -->
+<!-- 畫面照 docs/設計稿/ 的稿子；內容由 app.js 依 /api/state 畫出來。{{…}} 是伺服器換上的字（照視窗的語言，tools/ui/i18n） -->
 <header class="appbar">
-  <div class="logo"><img src="/ui/app-icon.webp" alt="">AI 畫圖</div>
-  <nav class="tabs" id="tabs" aria-label="分頁"></nav>
+  <div class="logo"><img src="/ui/app-icon.webp" alt=""><span id="app-name">{{title}}</span></div>
+  <nav class="tabs" id="tabs" aria-label="{{tabs}}"></nav>
   <div class="right" id="bar-right"></div>
+  <div class="lang-slot" id="lang"></div>
 </header>
-<main id="main"><div class="center"><p class="muted">打開中…</p></div></main>
+<main id="main"><div class="center"><p class="muted">{{opening}}</p></div></main>
 <div id="layer"></div>
 </body>
 </html>

@@ -133,7 +133,7 @@ color:inherit;text-decoration:none;box-shadow:var(--shadow)}
   .pager{grid-template-columns:1fr}
   .doc{padding:18px 14px 40px;font-size:16px}
 }
-</style></head><body><header class='site'><a class='brand' href='../設計稿.html'><img src='../素材/圖/app-icon.webp' alt=''><b>AI 畫圖懶人包</b><span>設計稿</span></a><nav class='switch' aria-label='切換'><a href='../設計稿.html'>設計稿總覽</a><a href='../book/index.html' aria-current='page'>教科書</a></nav><span class='stat'>25 張稿子 · 8 章</span></header><section class='chead narrow'><div class='in'><img class='pic' src='../素材/圖/site-principles.webp' alt=''><div class='grow'><div class='crumb'><a href='index.html'>目錄</a> › 第 0 章</div><h1>設計原則</h1><div class='meta'>做每個畫面之前先看的規矩：給誰用、用字、顏色和樣式、插圖。後面每一章的稿子都照這些做。</div></div></div></section><main class='doc'><nav class='jump' aria-label='這一章的段落'><div><span>樣式規範</span><a href='#s1'>給誰用</a><a href='#s2'>用字</a><a href='#s3'>顏色和樣式</a><a href='#s4'>版面</a><a href='#s5'>插圖和範例圖</a></div><div><span>每個部分的說明</span><a href='#n1'>#12 視窗裡畫圖、做影片</a><a href='#n2'>#16 一次畫好幾張：分給不同帳號同時畫</a><a href='#n3'>設計稿網站本身（#20）</a><a href='#n4'>#25 視窗的逐字稿分頁</a></div></nav><p>「AI 畫圖」視窗（<code>tools/app.py</code>、<code>tools/ui/</code>）的畫面都照這份做。每個畫面長什麼樣子在 <code>docs/設計稿/</code>（看 <code>設計稿.html</code>）。 視窗只是輔助：主要用法還是使用者跟自己的 AI 說話，AI 照 <code>AGENTS.md</code> 跑 <code>kit</code> 指令。視窗能做的事，<code>kit</code> 指令都要能做。</p>
+</style></head><body><header class='site'><a class='brand' href='../設計稿.html'><img src='../素材/圖/app-icon.webp' alt=''><b>AI 畫圖懶人包</b><span>設計稿</span></a><nav class='switch' aria-label='切換'><a href='../設計稿.html'>設計稿總覽</a><a href='../book/index.html' aria-current='page'>教科書</a></nav><span class='stat'>25 張稿子 · 8 章</span></header><section class='chead narrow'><div class='in'><img class='pic' src='../素材/圖/site-principles.webp' alt=''><div class='grow'><div class='crumb'><a href='index.html'>目錄</a> › 第 0 章</div><h1>設計原則</h1><div class='meta'>做每個畫面之前先看的規矩：給誰用、用字、顏色和樣式、插圖。後面每一章的稿子都照這些做。</div></div></div></section><main class='doc'><nav class='jump' aria-label='這一章的段落'><div><span>樣式規範</span><a href='#s1'>給誰用</a><a href='#s2'>用字</a><a href='#s3'>顏色和樣式</a><a href='#s4'>版面</a><a href='#s5'>插圖和範例圖</a></div><div><span>每個部分的說明</span><a href='#n1'>#12 視窗裡畫圖、做影片</a><a href='#n2'>#16 一次畫好幾張：分給不同帳號同時畫</a><a href='#n3'>設計稿網站本身（#20）</a><a href='#n4'>#25 視窗的逐字稿分頁</a><a href='#n5'>#26 視窗的多國語系</a></div></nav><p>「AI 畫圖」視窗（<code>tools/app.py</code>、<code>tools/ui/</code>）的畫面都照這份做。每個畫面長什麼樣子在 <code>docs/設計稿/</code>（看 <code>設計稿.html</code>）。 視窗只是輔助：主要用法還是使用者跟自己的 AI 說話，AI 照 <code>AGENTS.md</code> 跑 <code>kit</code> 指令。視窗能做的事，<code>kit</code> 指令都要能做。</p>
 <h3 id='s1'>給誰用</h3>
 <p>使用者多半沒有程式背景，可能是長輩，也可能用公司的電腦。所以：</p>
 <ul>
@@ -156,18 +156,19 @@ color:inherit;text-decoration:none;box-shadow:var(--shadow)}
 <ul>
 <li>帳號名字用 <code>accounts</code> 的寫法：「帳號 2（公司的）」。只有一個帳號時寫「我的帳號」。數字後面接中文時空一格（「帳號 3 登入好了」）。</li>
 <li>不顯示 Email 或帳號 ID。帳號只用編號和使用者自己取的名字來分（截圖分享出去也不會洩漏）。</li>
+<li>別的語言（#26，<code>docs/設計稿/說明/26_多國語系.md</code>）：原文是繁體中文，其他語言照同樣的白話翻（<code>tools/ui/i18n/&lt;語言&gt;.json</code>）。 服務名稱 Muse、Gemini 不翻；日期、時間照那個語言的寫法（Thu 12/17、12/17（木））。</li>
 </ul>
 <h3 id='s3'>顏色和樣式</h3>
 <p>跟每張稿子 <code>&lt;helmet&gt;</code> 裡的 <code>:root</code>、<code>tools/ui/app.css</code> 一樣。</p>
 <table><tr><th>名稱</th><th>色碼</th><th>用在哪裡</th></tr><tr><td><code>--bg</code></td><td>#FBF8F3</td><td>視窗底色（暖白）</td></tr><tr><td><code>--surface</code></td><td>#FFFFFF</td><td>卡片</td></tr><tr><td><code>--brand</code></td><td>#C4502C</td><td>主要按鈕（白字對比 4.6:1）</td></tr><tr><td><code>--teal</code></td><td>#1E7770</td><td>次要強調、連結、進度</td></tr><tr><td><code>--ok</code> / <code>--warn</code> / <code>--bad</code></td><td>#2E9A58 / #D69A00 / #CF4242</td><td>剩多少的長條</td></tr><tr><td>狀態字</td><td>#23804A / #8A6200 / <code>--bad</code></td><td>「還很多」這類字（白底對比 4.5:1 以上）</td></tr><tr><td><code>--off</code></td><td>#BDB4AA</td><td>看不到、停用</td></tr></table>
 <ul>
-<li>字型：Microsoft JhengHei UI（微軟正黑體），Windows 內建，不從網路載字型。</li>
-<li>圓角：卡片 16px，按鈕 12px。按鈕的字不換行、不被擠扁。</li>
+<li>字型：Microsoft JhengHei UI（微軟正黑體），Windows 內建，不從網路載字型。別的語言用 Windows 內建的那個語言的字型： 简体 Microsoft YaHei UI、日文 Yu Gothic UI、韓文 Malgun Gothic、泰文 Leelawadee UI、其他 Segoe UI（<code>app.css</code> 的 <code>:lang()</code>）。</li>
+<li>圓角：卡片 16px，按鈕 12px。按鈕的字不被擠扁；只有右邊那一欄、整排寬的按鈕可以換行（別的語言的字比較長）。</li>
 <li>視窗大小：預設 1100×720，最小 960×640。變窄時左邊的列可以換行，但不要出現左右捲軸；變高時「最近的作品」跟著變高。</li>
 </ul>
 <h3 id='s4'>版面</h3>
 <ul>
-<li>首頁：左邊做事（寫描述 → 開始畫圖 → 最近的作品），右邊 340px 一直看得到每個帳號還剩多少。上面三個分頁：畫圖、做影片、逐字稿。</li>
+<li>首頁：左邊做事（寫描述 → 開始畫圖 → 最近的作品），右邊 340px 一直看得到每個帳號還剩多少。上面三個分頁：畫圖、做影片、逐字稿。右上角「🌐 語言」換語言。</li>
 <li>逐字稿分頁：選錄音檔（Windows 自己的選檔案視窗）→ 開始轉逐字稿 → 最近的逐字稿。長的錄音一段一格（時間軸），轉好一段打一個勾。</li>
 <li>結果畫面（畫好了、影片做好了、逐字稿好了）：左邊大圖（逐字稿是預覽），右邊 300px 一排按鈕。</li>
 <li>步驟、空的狀態、錯誤：整頁置中，一張插圖、一句標題、一句說明、一個主要按鈕。</li>
@@ -326,6 +327,41 @@ color:inherit;text-decoration:none;box-shadow:var(--shadow)}
 <ul>
 <li>「──── 00:19:07 ～ 00:38:15 ────」畫成分隔線，「[00:12:34]」淡色小字，「說話者 1：」粗體。只是畫面的樣子，檔案本身不改。</li>
 <li>沒轉出來的段落（<code>（這一段沒轉出來）</code>、<code>（還沒轉到這一段）</code>）用黃底標出來。</li>
+</ul>
+<h3 id='n5'>#26 視窗的多國語系</h3>
+<p>稿子：<code>n24_language</code>（右上角的語言選單、英文的逐字稿分頁、日文的畫圖分頁）。</p>
+<h4>14 種語言</h4>
+<p>繁體中文、简体中文、English、日本語、한국어、Español、Français、Deutsch、Português、Русский、Italiano、Tiếng Việt、ไทย、Bahasa Indonesia。 由右到左的語言（阿拉伯文、希伯來文）版面要整個左右相反，先不做。</p>
+<ul>
+<li>右上角「🌐 語言名稱 ▾」打開選單。每個語言用它自己的寫法（看不懂現在這個語言的人，也認得出自己的語言），目前的打勾。</li>
+<li>第一個是「自動（跟 Windows 一樣）」：照 Windows 的顯示語言（<code>GetUserDefaultUILanguage</code>），沒有的語言用 English。 香港、澳門的中文用繁體；新加坡、馬來西亞的中文用简体。</li>
+<li>選了就馬上換，記在 <code>%USERPROFILE%\.ai-image-kit\settings.json</code> 的 <code>&quot;lang&quot;</code>（下次打開一樣）。</li>
+</ul>
+<h4>語言檔</h4>
+<ul>
+<li><code>tools/ui/i18n/&lt;語言&gt;.json</code>：一個語言一個檔，鍵都一樣（<code>tests/test_i18n.py</code> 檢查鍵、參數都跟繁體中文一樣，程式裡寫死的鍵都有）。 畫面（<code>app.js</code> 的 <code>t()</code>）和視窗的伺服器（<code>tools/i18n.py</code> 的 <code>t()</code>）用同一份。</li>
+<li>原文是繁體中文（<code>zh-TW.json</code>），其他語言少了哪個鍵就用它。改字的時候 14 個檔一起改。</li>
+<li><code>{名字}</code> 換成參數。中文的話，數字結尾的參數後面接中文時空一格（「帳號 3 登入好了」，跟 kit 的寫法一樣）；日文、韓文照它們的習慣不空（「3枚」「3장」）。</li>
+<li>單複數：參數 <code>n</code> 是數字時，有「鍵#one」「鍵#few」就用它（照 <code>Intl.PluralRules</code>）。英文的 1 part／2 parts、俄文的三種寫法。</li>
+<li>視窗的名字：中文「AI 畫圖」（简体「AI 画图」），其他語言「AI Image Kit」。Windows 工作列上的標題跟著換，找已經開著的視窗時三個都認得（<code>i18n.TITLES</code>）。</li>
+</ul>
+<h4>日期、時間</h4>
+<ul>
+<li>伺服器不排日期，給 <code>⟦w:秒數⟧</code> 這種記號（<code>i18n.when_mark</code>），畫面換成那個語言的寫法（瀏覽器的 <code>Intl</code>）： <code>w</code> 之後的時間（今天 16:08／明天 09:00／12/17（四））、<code>d</code> 之前的日子（今天 16:08／昨天／12/11）、<code>f</code> 之前的時間、<code>a</code> 多久以前更新（「3 分鐘前」「3 minutes ago」）。</li>
+<li>英文用 12 小時制（07:05 PM），其他語言 24 小時制。</li>
+</ul>
+<h4>kit 印的中文</h4>
+<ul>
+<li>kit 指令印的進度是中文（給 AI 看的），不改。繁體中文的畫面照樣直接顯示；其他語言的畫面改用 kit 的進度事件（<code>AI_KIT_EVENTS=1</code>）組成那個語言的句子。</li>
+<li>「詳細訊息」照原樣（是要念給 AI 聽、貼給 AI 看的）。</li>
+<li><code>kit doctor --json</code> 的每一項多了 <code>id</code> 和 <code>params</code>，視窗用它們翻成那個語言；繁體中文照原文。</li>
+</ul>
+<h4>字型、版面</h4>
+<ul>
+<li>字型照語言換（都是 Windows 內建）：日文 Yu Gothic UI、韓文 Malgun Gothic、简体 Microsoft YaHei UI、泰文 Leelawadee UI、其他 Segoe UI。</li>
+<li>英文、德文、俄文的字比較長：分頁、張數、形狀這些小按鈕用短的字；右邊那一欄、整排寬的按鈕可以換行。不要出現左右捲軸。</li>
+<li>每個語言都用假帳號、假 kit 跑過一遍主要畫面截圖檢查（超出框、漏翻、沒換掉的參數）。</li>
+<li>服務名稱 Muse、Gemini 不翻。</li>
 </ul><nav class='pager'><a class='prev' href='index.html'><i>‹</i><img class='pic' src='../素材/圖/app-icon.webp' alt=''><span class='t'><small>回到</small><b>目錄</b></span></a><a class='next' href='empty.html'><span class='t'><small>下一章 · 第 1 章</small><b>空的狀態</b></span><img class='pic' src='../素材/圖/empty-works.webp' alt=''><i>›</i></a></nav></main><footer class='site'><img src='../素材/圖/app-icon.webp' alt=''><span>AI 畫圖懶人包 設計稿</span><span class='dot'>·</span><span>稿子裡的帳號、用量都是示範用的；圖是 Muse 畫的</span></footer><script>
 function fitAll(){document.querySelectorAll('[data-w]').forEach(function(box){
   var f=box.querySelector('iframe');var w=+box.dataset.w,h=+box.dataset.h;

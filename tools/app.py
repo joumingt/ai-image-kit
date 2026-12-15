@@ -27,8 +27,8 @@
 import base64
 import binascii
 import ctypes
-import datetime
 import hmac
+import html
 import json
 import os
 import re
@@ -46,16 +46,18 @@ from urllib.parse import parse_qs, quote, unquote, urlsplit
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import i18n  # noqa: E402
 import status  # noqa: E402
 import transcript  # noqa: E402
 import updater  # noqa: E402
-from accounts import (MAX_ACCOUNTS, account_groups, accounts, disabled, display, enabled_accounts, in_use,  # noqa: E402
+from accounts import (MAX_ACCOUNTS, account_groups, accounts, disabled, enabled_accounts, in_use,  # noqa: E402
                       known_no_login, last_login, load_state, name_of, next_free, remaining, remove_account,
                       set_disabled, set_name, spent_until)
 from chrome_login import LoginError, chrome_policy_block, find_chrome, open_window  # noqa: E402
 from kitrun import NO_WINDOW, run_kit, stop_tree, stream_kit  # noqa: E402
 from locks import file_lock  # noqa: E402
 from prompting import MAX_PROMPT, SHAPES, shape_prompt  # noqa: E402
+from i18n import t as T, when_mark  # noqa: E402
 from services import SERVICES, get  # noqa: E402
 
 TOOLS = Path(__file__).resolve().parent
@@ -66,33 +68,20 @@ HOME = updater.DATA                      # %USERPROFILE%\.ai-image-kit（測試�
 APP_PROFILE = HOME / "app-chrome"        # 視窗自己的 Chrome 身分
 APP_INFO = HOME / "app.json"             # 開著的那一個：port、通行碼（第二次點圖示時用）
 APP_LOCK = HOME / "app.lock"             # 拿得到這個鎖＝現在沒有別的視窗程式在跑
-TITLE = "AI 畫圖"                        # 網頁標題＝視窗標題（找已經開著的視窗用）
 PORT = 47820                             # 先試這個 port（被占用就隨便挑一個空的）
 REFRESH_AFTER = 10 * 60                  # 打開視窗時，超過 10 分鐘沒讀的帳號重新讀一次
 REFRESH_EVERY = 30 * 60                  # 視窗一直開著：每 30 分鐘再看一次
 IDLE_EXIT = 180                          # 3 分鐘沒有收到畫面的消息（視窗不在了）就結束
 TYPES = {".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8",
-         ".webp": "image/webp", ".png": "image/png", ".ico": "image/x-icon", ".svg": "image/svg+xml"}
+         ".webp": "image/webp", ".png": "image/png", ".ico": "image/x-icon", ".svg": "image/svg+xml",
+         ".json": "application/json; charset=utf-8"}
 CSP = ("default-src 'self'; img-src 'self' data: blob:; media-src 'self'; style-src 'self'; script-src 'self'; "
        "connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
 MEDIA = {".webp": "image/webp", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif",
          ".mp4": "video/mp4", ".m4v": "video/mp4", ".webm": "video/webm", ".mov": "video/quicktime"}
 VIDEO = {".mp4", ".m4v", ".webm", ".mov"}
 WORKS = 8                                # 「最近的作品」最多幾個
-JOB_WORDS = {
-    # fail＝（標題, 說明）
-    "draw": {"doing": "畫圖中", "made": "畫出來",
-             "fail": ("沒有畫出來",
-                      ("每個帳號都試過了，都沒有給圖。"
-                       "可能是額度用完了，或描述被拒絕（真實的人、品牌商標）。"))},
-    "video": {"doing": "做影片中", "made": "做出影片",
-              "fail": ("沒有做出影片",
-                       ("每個帳號都試過了，都沒有做出影片。"
-                        "可能是今天的影片次數用完了、這個帳號的方案不能做影片，"
-                        "或描述被拒絕（真實的人、品牌商標）。"))},
-    "transcribe": {"doing": "轉逐字稿中", "made": "轉出逐字稿",
-                   "fail": ("沒有轉出逐字稿", "每個帳號都試過了，都沒有轉出來。可能是額度用完了，或錄音的格式不支援。")},
-}
+JOB_KINDS = ("draw", "video", "transcribe")  # 畫面上的字在 tools/ui/i18n 的 job.<kind>.*
 TRANSCRIPTS = 8          # 「最近的逐字稿」最多幾個
 PREVIEW = 200_000        # 轉好的逐字稿畫面上最多放幾個字（複製、打開都是整份）
 MAX_COUNT = 4  # 視窗裡一次最多畫幾張（kit draw --count 最多 10，視窗只給 1～4）
@@ -115,20 +104,25 @@ def run_doctor() -> list[dict] | None:
 
 # ---------- 給畫面的白話 ----------
 
-def ago_text(ts: float, now: float) -> str:
-    sec = max(0, now - ts)
-    if sec < 60:
-        return "剛剛更新"
-    if sec < 3600:
-        return f"{int(sec // 60)} 分鐘前更新"
-    if sec < 86400:
-        return f"{int(sec // 3600)} 小時前更新"
-    return f"{int(sec // 86400)} 天前更新"
+def display(account: int, state: dict | None = None) -> str:
+    """「帳號 2（公司的）」（照視窗的語言；kit 印的是 accounts.display）"""
+    name = name_of(account, state)
+    return T("acct.n_named", n=account, name=name) if name else T("acct.n", n=account)
 
 
-def dur_text(sec: float) -> str:
-    sec = int(max(0, sec))
-    return f"{sec} 秒" if sec < 60 else f"{sec // 60} 分 {sec % 60} 秒" if sec % 60 else f"{sec // 60} 分鐘"
+def joined(items) -> str:
+    return T("common.sep").join(items)
+
+
+def length_words(sec: float) -> str:
+    """「3 小時 11 分」「25 分鐘」（跟 transcript.length_text 一樣，照視窗的語言）"""
+    m = max(1, int(round(sec / 60)))
+    return T("tr.len_hm", h=m // 60, m=m % 60) if m >= 60 else T("tr.len_m", m=m)
+
+
+def took(job) -> int:
+    """做了幾秒（畫面照語言寫成「用了 1 分 12 秒」）"""
+    return int(max(0, job.ended - job.started)) if job.ended and job.started else 0
 
 
 def work_file(name) -> Path | None:
@@ -144,13 +138,7 @@ def work_file(name) -> Path | None:
 
 
 def work_view(path: Path, mtime: float, now: float) -> dict:
-    at, today = datetime.datetime.fromtimestamp(mtime), datetime.date.fromtimestamp(now)
-    if at.date() == today:
-        label = full = f"今天 {at:%H:%M}"
-    elif at.date() == today - datetime.timedelta(days=1):
-        label, full = "昨天", f"昨天 {at:%H:%M}"
-    else:
-        label, full = f"{at.month}/{at.day}", f"{at.month}/{at.day} {at:%H:%M}"
+    label, full = when_mark(mtime, "d"), when_mark(mtime, "f")  # 今天 14:20／昨天／12/11（畫面照語言寫）
     ext = path.suffix.lower()
     png = path.with_suffix(".png")
     return {"name": path.name, "url": f"/img/{quote(path.name)}?v={int(mtime)}", "video": ext in VIDEO,
@@ -194,8 +182,21 @@ def recent_transcripts() -> list[dict]:
 
 
 def _reset_words(when: str) -> str:
-    """「今天 21:08 恢復」「12/17（四）恢復」（數字後面空一格）"""
-    return (f"{when} 恢復" if when[-1:].isdigit() else f"{when}恢復") if when else ""
+    """「今天 21:08 恢復」「12/17（四）恢復」（when 是 when_mark 的記號）"""
+    return T("svc.reset", when=when) if when else ""
+
+
+def left_words(left: int) -> str:
+    """剩多少的白話（跟 kit status 的 status.remaining_words 一樣的分法）"""
+    key = "none" if left <= 0 else "little" if left < 15 else "some" if left < 40 else "half" if left < 70 else "lots"
+    return T(f"left.{key}")
+
+
+WINDOW_KEYS = {"每週": "win.week", "每月": "win.month", "5 小時": "win.5h"}  # 服務給的時段名稱（status 的 label）
+
+
+def window_label(label: str) -> str:
+    return T(WINDOW_KEYS[label]) if label in WINDOW_KEYS else label
 
 
 def describe(info: dict, primary: bool, spent_at: float, now: float) -> dict:
@@ -205,38 +206,40 @@ def describe(info: dict, primary: bool, spent_at: float, now: float) -> dict:
     st = info.get("status")
     out = {"word": "", "tone": "n", "bar": None, "foot": "", "plan": "", "when": "", "relogin": False, "spent": False}
     if st == "ok":
-        out["plan"] = (info.get("plan") or "").removesuffix("方案").strip()
+        plan = (info.get("plan") or "").removesuffix("方案").strip()
+        out["plan"] = T("plan.free") if plan == "免費" else plan
         if info.get("unlimited"):
-            return {**out, "word": "沒有上限", "tone": "g", "bar": 100}
+            return {**out, "word": T("svc.unlimited"), "tone": "g", "bar": 100}
         wins = [w for w in info.get("windows") or [] if w.get("remaining") is not None]
         if not wins:
-            return {**out, "word": "暫時看不到", "foot": "網站可能改版了，畫圖照常"}
+            return {**out, "word": T("svc.unknown"), "foot": T("svc.unknown_foot")}
         low = min(wins, key=lambda w: w["remaining"])
-        left, when = low["remaining"], low.get("resets_text") or ""
+        left, when = low["remaining"], when_mark(low.get("resets_at"))
         if spent_at > now and left > 0:  # 畫圖時發現用完了（例如 Gemini 每天能畫幾張，用量上看不到）
-            when = status.when_text(spent_at, now)
+            when = when_mark(spent_at)
             left = 0
         if left <= 0:
-            return {**out, "word": "用完了", "tone": "r", "bar": 0, "when": when, "spent": True,
-                    "foot": _reset_words(when) or "恢復時間看不到"}
+            return {**out, "word": T("left.none"), "tone": "r", "bar": 0, "when": when, "spent": True,
+                    "foot": _reset_words(when) or T("svc.reset_unknown")}
         if len(wins) == 1:
             label = low.get("label") or ""
-            foot = f"{label}恢復 · {when}" if when and label in ("每週", "每月") else _reset_words(when)
+            foot = (T("svc.window_reset", label=window_label(label), when=when) if when and label in ("每週", "每月")
+                    else _reset_words(when))
         else:
-            foot = "、".join(f"{w['label']} {w['remaining']}%" for w in wins) + (f" · {when}" if when else "")
+            foot = joined(f"{window_label(w['label'])} {w['remaining']}%" for w in wins) + (f" · {when}" if when else "")
         tone = "g" if left >= 40 else "y" if left >= 15 else "r"
-        return {**out, "word": status.remaining_words(left), "tone": tone, "bar": left, "foot": foot, "when": when}
+        return {**out, "word": left_words(left), "tone": tone, "bar": left, "foot": foot, "when": when}
     if st == "no_login":
         if primary:
-            return {**out, "word": "沒有登入", "tone": "r", "relogin": True}
-        return {**out, "word": "沒有登入", "foot": f"只用 {SERVICES[0].name} 可以不管", "relogin": True}
-    if st == "not_ready":
-        return {**out, "word": "現在讀不到", "foot": info.get("detail") or ""}
+            return {**out, "word": T("svc.no_login"), "tone": "r", "relogin": True}
+        return {**out, "word": T("svc.no_login"), "foot": T("svc.no_login_foot", name=SERVICES[0].name), "relogin": True}
+    if st == "not_ready":  # 說明是 kit 印的中文：其他語言不放
+        return {**out, "word": T("svc.not_ready"), "foot": (info.get("detail") or "") if i18n.raw_ok() else ""}
     if st == "unsupported":
-        return {**out, "word": "看不到剩多少"}
+        return {**out, "word": T("svc.unsupported")}
     if st == "unknown":
-        return {**out, "word": "還沒查過", "foot": "等一下會自動讀"}
-    return {**out, "word": "暫時看不到", "foot": "網站可能改版了，畫圖照常"}
+        return {**out, "word": T("svc.unchecked"), "foot": T("svc.unchecked_foot")}
+    return {**out, "word": T("svc.unknown"), "foot": T("svc.unknown_foot")}
 
 
 class Flow:
@@ -398,9 +401,9 @@ class App:
         for j in jobs.values():
             if j and j.phase == "running":
                 for n in j.active or ({j.account} if j.account else set()):
-                    working[n] = JOB_WORDS[j.kind]["doing"]
+                    working[n] = T(f"job.{j.kind}.doing")
         for n in found:
-            title = display(n, state) if (len(found) > 1 or name_of(n, state)) else "我的帳號"
+            title = display(n, state) if (len(found) > 1 or name_of(n, state)) else T("acct.only")
             name = name_of(n, state)
             row = {"account": n, "title": name if len(found) == 1 and name else title, "name": name,
                    "disabled": n in off, "busy": n in self.busy, "working": working.get(n, ""), "services": []}
@@ -419,13 +422,14 @@ class App:
             flow = self.flow_view(state) if self.flow else None
             refreshing = bool(self.queue or self.busy)
             notices = list(self.notices)
-        return {"title": TITLE, "version": _version(), "accounts": rows, "max": MAX_ACCOUNTS,
+        return {"title": T("app.title"), "lang": i18n.current(), "lang_setting": i18n.setting(), "langs": i18n.LANGS,
+                "version": _version(), "accounts": rows, "max": MAX_ACCOUNTS,
                 "can_add": next_free() is not None, "refreshing": refreshing,
-                "updated": ago_text(min(fresh), now) if fresh else "", "flow": flow,
+                "updated": when_mark(min(fresh), "a") if fresh else "", "flow": flow,
                 "blocked": self.blocked, "pc_checking": self.pc_checking, "notices": notices,
                 "primary": SERVICES[0].name, "now": now,
                 "makers": {kind: [{"key": svc.key, "name": svc.name, "long": bool(svc.transcribe_long)} for svc in self.makers(kind)]
-                           for kind in JOB_WORDS},
+                           for kind in JOB_KINDS},
                 "usable": {svc.key: self.may_use(svc, state) for svc in SERVICES},
                 "hands": {svc.key: len(account_groups(svc.key)[0]) for svc in SERVICES},  # 能同時畫的帳號有幾個
                 "max_count": MAX_COUNT,
@@ -444,8 +448,8 @@ class App:
         if info.get("status") != "ok":
             return out
         if until > now:
-            return {**out, "foot": f"影片：今天做完了，{_reset_words(status.when_text(until, now))}", "spent": True}
-        return {**out, "foot": "影片：今天還可以做（次數看不到）", "spent": False}
+            return {**out, "foot": T("video.spent", reset=_reset_words(when_mark(until))), "spent": True}
+        return {**out, "foot": T("video.unknown"), "spent": False}
 
     # ----- 畫圖、做影片 -----
 
@@ -465,7 +469,7 @@ class App:
         判斷跟 runner 挑帳號一樣（accounts.account_order）：記下的用量是 0，或有用完的紀錄還沒到恢復時間。"""
         out: dict = {}
         found, enabled = accounts(), enabled_accounts(state)
-        for kind in JOB_WORDS:
+        for kind in JOB_KINDS:
             per = {}
             for svc in self.makers(kind):
                 spent_key = f"{svc.key}:video" if kind == "video" else svc.key  # 逐字稿跟畫圖同一份額度
@@ -487,7 +491,7 @@ class App:
                         resets.append((max(times), n))
                 if spent_any and not free:
                     ts, n = min(resets) if resets else (0, None)
-                    per[svc.key] = {"ts": ts, "when": status.when_text(ts, now) if ts else "",
+                    per[svc.key] = {"ts": ts, "when": when_mark(ts),
                                     "who": display(n, state) if n and len(found) > 1 else ""}
             out[kind] = per
         return out
@@ -501,16 +505,11 @@ class App:
                 "started": job.started or job.created, "lines": list(job.lines), "files": [], "took": "", "winner": "",
                 "total": job.total, "count": job.count, "hands": job.hands, "made": job.made}
         if job.phase == "queued":
-            other = next((j for j in self.jobs.values() if j and j is not job and j.phase == "running"), None)
-            view["behind"] = "畫圖" if other and other.kind == "draw" else "做影片" if other else ""
-        if job.ended:
-            view["took"] = dur_text(job.ended - job.started)
-        if job.winners:  # 「帳號 1（公司的）、帳號 2 的 Muse」
-            parts = []
-            for via in dict.fromkeys(v for v, _ in job.winners):
-                who = "、".join(display(n, state) for n in sorted({n for v, n in job.winners if v == via}))
-                parts.append(f"{who} 的 {names.get(via, via)}" if multi else names.get(via, via))
-            view["winner"] = "，".join(parts)
+            other = next((j for j in self.jobs.values()  # 畫圖、做影片一起排隊（逐字稿另外排）
+                          if j and j is not job and j.kind != "transcribe" and j.phase == "running"), None)
+            view["behind"] = other.kind if other else ""  # 畫面寫成「排隊中：等畫圖做完就開始」
+        view["took"] = took(job)
+        view["winner"] = self.winner_text(job, state, names, multi)
         now = time.time()
         if job.total > 1:
             pieces = []
@@ -530,31 +529,45 @@ class App:
             except OSError:
                 pass
         if job.phase == "failed":
-            title, text = JOB_WORDS[job.kind]["fail"]
-            if job.final == "none":
-                title, text = "沒有可以用的帳號", "每個帳號都沒有登入（或登入用的視窗還開著）。在右邊的帳號按「重新登入」。"
-            elif job.final == "disabled":
-                title, text = "每個帳號都停用了", "在右邊的帳號按 ⋯ →「恢復使用」。"
-            elif job.final not in ("failed", "unsupported"):
-                last = next((t for t in reversed(job.tail) if t.strip()), "") or "程式沒有跑完"
-                title, text = "出錯了", f"最後的訊息：{last[:200]}"
+            title, text = self.fail_words(job)
             alt = next((svc for svc in self.makers(job.kind) if svc.key not in job.tried and self.may_use(svc, state)), None)
             view.update(title=title, text=text, detail="\n".join(job.tail),
                         alt={"key": alt.key, "name": alt.name} if alt and job.final in ("failed", "none") else None)
         return view
 
+    @staticmethod
+    def winner_text(job, state: dict, names: dict, multi: bool) -> str:
+        """「帳號 1（公司的）、帳號 2 的 Muse」"""
+        parts = []
+        for via in dict.fromkeys(v for v, _ in job.winners):
+            who = joined(display(n, state) for n in sorted({n for v, n in job.winners if v == via}))
+            parts.append(T("job.winner", who=who, via=names.get(via, via)) if multi else names.get(via, via))
+        return joined(parts)
+
+    @staticmethod
+    def fail_words(job) -> tuple[str, str]:
+        """沒做出來的標題、說明"""
+        if job.final == "none":
+            return T("job.none"), T("job.none_text")
+        if job.final == "disabled":
+            return T("job.disabled"), T("job.disabled_text")
+        if job.final not in ("failed", "unsupported"):
+            last = next((t for t in reversed(job.tail) if t.strip()), "") or T("job.crash_none")
+            return T("job.crash"), T("job.crash_text", last=last[:200])
+        return T(f"job.{job.kind}.fail"), T(f"job.{job.kind}.fail_text")
+
     def start_job(self, kind: str, body: dict) -> dict:
         prompt = str(body.get("prompt") or "").strip()
         if not prompt:
-            return {"ok": False, "error": "先寫想畫什麼" if kind == "draw" else "先寫想做什麼影片"}
+            return {"ok": False, "error": T(f"{kind}.need")}
         if len(prompt) > MAX_PROMPT:
-            return {"ok": False, "error": f"描述太長了：最多 {MAX_PROMPT} 個字"}
+            return {"ok": False, "error": T("err.too_long", n=MAX_PROMPT)}
         shape = str(body.get("shape") or "16:9")
         if shape not in SHAPES or (kind == "video" and shape == "1:1"):
             shape = "16:9"
         service = str(body.get("service") or "auto")
         if service != "auto" and service not in [svc.key for svc in self.makers(kind)]:
-            return {"ok": False, "error": "不認得的服務"}
+            return {"ok": False, "error": T("err.bad_service")}
         try:
             count = min(max(int(body.get("count") or 1), 1), MAX_COUNT) if kind == "draw" else 1
         except (TypeError, ValueError):
@@ -562,7 +575,7 @@ class App:
         with self.lock:
             current = self.jobs.get(kind)
             if current and current.phase in ("queued", "running"):
-                return {"ok": False, "error": "上一個還在做：做好了再按"}
+                return {"ok": False, "error": T("err.busy")}
             # 「補畫 N 張」：之前畫好的留著，跟補畫好的一起顯示
             add = bool(body.get("add") and current and current.prompt == prompt)
             job = self.jobs[kind] = Job(kind, prompt, shape, service, count, current.files if add else [],
@@ -582,10 +595,8 @@ class App:
                     if i:
                         if job.final == "disabled" or not self.may_use(svc):
                             break
-                        if job.made > len(job.carried):  # 有畫好幾張：剩下的改用下一個服務
-                            job.lines.append(f"{order[i - 1].name} 有 {need} 張沒{JOB_WORDS[job.kind]['made']}，改用 {svc.name} 畫…")
-                        else:
-                            job.lines.append(f"{order[i - 1].name} 都沒有{JOB_WORDS[job.kind]['made']}，改用 {svc.name} 試試…")
+                        which = "switch_some" if job.made > len(job.carried) else "switch_none"  # 有畫好幾張：剩下的改用下一個服務
+                        job.lines.append(T(f"job.{which}.{job.kind}", prev=order[i - 1].name, n=need, next=svc.name))
                     self._run_kit_job(job, svc.key, need)
             except Exception as e:  # noqa: BLE001  畫面上說出錯了就好
                 job.final = "crash"
@@ -622,18 +633,46 @@ class App:
         if (code is None or not done) and not job.final:
             job.final = "crash"
 
+    def _say(self, job: Job, said, skip=("畫好了：", "影片做好了：")) -> None:
+        """kit 印的進度（中文）：繁體中文直接放進進度；其他語言放進「詳細訊息」，進度用 step 事件組成那個語言的句子"""
+        raw = i18n.raw_ok()
+        for part in str(said).split("\n"):
+            text = part.strip()
+            if not text or text in skip or (Path(text).is_absolute() and Path(text).exists()):
+                continue
+            (job.lines if raw else job.tail).append(text[:300])
+        del job.lines[:-60]
+
+    @staticmethod
+    def _log_step(job: Job, kind: str, n, via: str, item=None, why: str = "") -> None:
+        """其他語言的進度：「帳號 1 · Muse：畫圖中…」這類句子（繁體中文用 kit 印的字，不用這個）"""
+        if i18n.raw_ok():
+            return
+        state = load_state()
+        who = display(n, state) if isinstance(n, int) else ""
+        name = next((svc.name for svc in SERVICES if svc.key == via), via)
+        no = T("batch.no", i=item) if isinstance(item, int) and job.kind != "transcribe" and job.total > 1 else ""
+        if kind == "start":
+            doing = T(f"job.{job.kind}.doing")
+            job.lines.append(T("log.item_start", no=no, who=who, via=name, doing=doing) if no
+                             else T("log.start", who=who, via=name, doing=doing))
+        elif kind == "ok":
+            job.lines.append(T("log.item_ok", no=no, who=who, via=name) if no else T("log.ok", who=who, via=name))
+        elif kind in ("fail", "limit", "skip") and who:
+            job.lines.append(T(f"log.{kind}", who=who, via=name))
+        elif kind == "gave_up" and no:
+            job.lines.append(T("log.gave_up", no=no))
+        elif kind == "failed":
+            job.lines.append(T("log.failed", via=name))
+        del job.lines[:-60]
+
     def _event(self, job: Job, event: dict) -> None:
         if "say" in event:
-            if job.quiet:
-                return
-            for part in str(event["say"]).split("\n"):
-                text = part.strip()
-                if not text or text in ("畫好了：", "影片做好了：") or (Path(text).is_absolute() and Path(text).exists()):
-                    continue
-                job.lines.append(text[:300])
-            del job.lines[:-60]
+            if not job.quiet:
+                self._say(job, event["say"])
         elif "step" in event:
             kind, n, via = event.get("step"), event.get("account"), str(event.get("via") or "")
+            self._log_step(job, kind, n, via, event.get("item"))
             piece = self._piece(job, event.get("item"))
             if kind == "start" and isinstance(n, int):
                 job.account, job.via = n, via
@@ -694,7 +733,7 @@ class App:
         with self.lock:
             job = self.jobs.get(kind)
             if job and job.phase in ("queued", "running"):
-                return {"ok": False, "error": "還在做：做好了再按"}
+                return {"ok": False, "error": T("err.still")}
             self.jobs[kind] = None
         return {"ok": True}
 
@@ -719,7 +758,7 @@ class App:
 
         def run():
             try:
-                chosen = open_file_dialog("選要轉成逐字稿的錄音檔", start)
+                chosen = open_file_dialog(T("dialog.audio"), start)
             finally:
                 self.picking = False
             if chosen:
@@ -734,13 +773,13 @@ class App:
         except OSError:
             size = -1
         if path.suffix.lower() not in transcript.AUDIO:
-            self.audio_error = f"「{path.name}」不是錄音檔。可以轉的：{'、'.join(transcript.AUDIO)}"
+            self.audio_error = T("err.not_audio", name=path.name, kinds=joined(transcript.AUDIO))
             return
         if size <= 0:
-            self.audio_error = f"「{path.name}」是空的（或讀不到）"
+            self.audio_error = T("err.empty_audio", name=path.name)
             return
         if size > transcript.MAX_SIZE:
-            self.audio_error = f"「{path.name}」太大了（{size / 1e6:.0f} MB，最多 {transcript.MAX_SIZE // 1024 // 1024} MB）：可以切成幾段再分別轉"
+            self.audio_error = T("err.too_big", name=path.name, mb=f"{size / 1e6:.0f}", max=transcript.MAX_SIZE // 1024 // 1024)
             return
         info = {"path": str(path), "size": size, "duration": None, "probing": True}
         with self.lock:
@@ -754,22 +793,22 @@ class App:
     def start_transcribe(self, body: dict) -> dict:
         note = " ".join(str(body.get("note") or "").split())
         if len(note) > MAX_PROMPT:
-            return {"ok": False, "error": f"另外的要求太長了：最多 {MAX_PROMPT} 個字"}
+            return {"ok": False, "error": T("err.note_too_long", n=MAX_PROMPT)}
         service = str(body.get("service") or "auto")
         if service != "auto" and service not in [svc.key for svc in self.makers("transcribe")]:
-            return {"ok": False, "error": "不認得的服務"}
+            return {"ok": False, "error": T("err.bad_service")}
         with self.lock:
             current = self.jobs.get("transcribe")
             if current and current.phase in ("queued", "running"):
-                return {"ok": False, "error": "上一個還在轉：轉好了再按"}
+                return {"ok": False, "error": T("err.busy_tr")}
             if body.get("again") and current and current.audio:  # 再試一次、再轉一次整個錄音、改用另一個服務
                 audio, duration, note = current.audio, current.duration, current.prompt
             elif self.audio:
                 audio, duration = Path(self.audio["path"]), self.audio.get("duration")
             else:
-                return {"ok": False, "error": "先選要轉的錄音檔"}
+                return {"ok": False, "error": T("tr.need")}
             if not audio.is_file():
-                return {"ok": False, "error": f"找不到這個錄音檔（可能已經搬走或刪掉了）：{audio}"}
+                return {"ok": False, "error": T("err.audio_gone", path=audio)}
             job = Job("transcribe", note, "", service)
             job.sent, job.audio, job.duration = note, audio, duration
             self.jobs["transcribe"] = job
@@ -823,12 +862,7 @@ class App:
     def _tr_event(self, job: Job, event: dict) -> None:
         """kit transcribe 的進度（格式見 kit.py 最上面的說明）"""
         if "say" in event:
-            for part in str(event["say"]).split("\n"):
-                text = part.strip()
-                if not text or text == "逐字稿好了：" or (Path(text).is_absolute() and Path(text).exists()):
-                    continue
-                job.lines.append(text[:300])
-            del job.lines[:-60]
+            self._say(job, event["say"], skip=("逐字稿好了：",))
         elif "stage" in event:
             job.stage = str(event["stage"])
         elif "parts" in event:
@@ -837,6 +871,9 @@ class App:
                          for p in event["parts"] if isinstance(p, dict)]
             if event.get("duration"):
                 job.duration = float(event["duration"])
+            if not i18n.raw_ok() and job.parts:
+                end = job.parts[-1]["start"] + job.parts[-1]["length"]
+                job.lines.append(T("log.parts", len=length_words(job.duration or end), n=len(job.parts)))
         elif "part_done" in event:
             k = event.get("part_done")
             if isinstance(k, int) and 0 < k <= len(job.parts):
@@ -850,6 +887,10 @@ class App:
             kind, n, via = event.get("step"), event.get("account"), str(event.get("via") or "")
             item = event.get("item")
             part = job.parts[item - 1] if isinstance(item, int) and 0 < item <= len(job.parts) else None
+            if part is not None and kind == "start" and not part.get("since") and not i18n.raw_ok():
+                job.lines.append(T("log.part", i=item, total=len(job.parts), start=transcript.hms(part["start"]),
+                                   end=transcript.hms(part["start"] + part["length"])))
+            self._log_step(job, kind, n, via)
             if kind == "start" and isinstance(n, int):
                 job.stage, job.final = "", ""
                 job.account, job.via = n, via
@@ -912,27 +953,14 @@ class App:
                 "missing": [p for p in parts if p["state"] == "failed"], "incomplete": job.incomplete, "stopped": job.stopped,
                 "now": {"who": who(job.account), "via": names.get(job.via, "")} if job.account else None,
                 "gemini": any(v == "gemini" for v, _ in job.winners), "transcript": None}
-        if job.ended:
-            view["took"] = dur_text(job.ended - job.started)
-        if job.winners:
-            parts_w = []
-            for via in dict.fromkeys(v for v, _ in job.winners):
-                accts = "、".join(display(n, state) for n in sorted({n for v, n in job.winners if v == via}))
-                parts_w.append(f"{accts} 的 {names.get(via, via)}" if multi else names.get(via, via))
-            view["winner"] = "，".join(parts_w)
+        view["took"] = took(job)
+        view["winner"] = self.winner_text(job, state, names, multi)
         if job.transcript:
             view["transcript"] = {"path": str(job.transcript), "name": job.transcript.name,
                                   "folder": str(job.transcript.parent), "chars": job.chars,
                                   "next_to_audio": bool(job.audio and job.transcript.parent == job.audio.parent)}
         if job.phase == "failed":
-            title, text = JOB_WORDS["transcribe"]["fail"]
-            if job.final == "none":
-                title, text = "沒有可以用的帳號", "每個帳號都沒有登入（或登入用的視窗還開著）。在右邊的帳號按「重新登入」。"
-            elif job.final == "disabled":
-                title, text = "每個帳號都停用了", "在右邊的帳號按 ⋯ →「恢復使用」。"
-            elif job.final not in ("failed", "unsupported"):
-                last = next((t for t in reversed(job.tail) if t.strip()), "") or "程式沒有跑完"
-                title, text = "出錯了", f"最後的訊息：{last[:200]}"
+            title, text = self.fail_words(job)
             short = bool(job.duration) and job.duration <= transcript.SPLIT_OVER
             alt = next((svc for svc in self.makers("transcribe") if svc.key not in job.tried and self.may_use(svc, state)
                         and (svc.transcribe_long or short)), None) if job.service != "auto" else None
@@ -956,12 +984,12 @@ class App:
     def transcript_action(self, action: str, body: dict) -> dict:
         path = self.transcript_file(body.get("path"))
         if not path:
-            return {"ok": False, "error": "找不到這份逐字稿（可能已經搬走或刪掉了）"}
+            return {"ok": False, "error": T("err.no_transcript")}
         if action == "read":
             try:
                 text = path.read_text(encoding="utf-8-sig", errors="replace")
             except OSError as e:
-                return {"ok": False, "error": f"讀不到這份逐字稿（{e.strerror or e}）"}
+                return {"ok": False, "error": T("err.read_transcript", why=e.strerror or e)}
             full = bool(body.get("full"))
             return {"ok": True, "text": text if full else text[:PREVIEW], "chars": len(text),
                     "truncated": not full and len(text) > PREVIEW}
@@ -975,7 +1003,7 @@ class App:
             subprocess.Popen(f'explorer /select,"{path}"')
             front_new_window(before, path.parent)
             return {"ok": True}
-        return {"ok": False, "error": "不認得的動作"}
+        return {"ok": False, "error": T("err.bad_action")}
 
     # ----- 作品 -----
 
@@ -988,7 +1016,7 @@ class App:
             return {"ok": True}
         path = work_file(body.get("name"))
         if not path:
-            return {"ok": False, "error": "找不到這個檔案（可能已經搬走或刪掉了）"}
+            return {"ok": False, "error": T("err.no_file")}
         if action == "open":
             before = top_windows()
             os.startfile(str(path))  # 只會是 img 裡的圖或影片（work_file 檢查過副檔名）
@@ -1001,19 +1029,19 @@ class App:
             return {"ok": True}
         if action == "png":
             return self.save_png(path, body.get("data"))
-        return {"ok": False, "error": "不認得的動作"}
+        return {"ok": False, "error": T("err.bad_action")}
 
     @staticmethod
     def save_png(path: Path, data) -> dict:
         """畫面把 .webp 畫到 canvas 轉成 PNG 送過來：存成同名的 .png（已經有同名的檔案就不蓋掉）"""
         if path.suffix.lower() != ".webp":
-            return {"ok": False, "error": "只有 .webp 要轉"}
+            return {"ok": False, "error": T("err.webp_only")}
         try:
             raw = base64.b64decode(str(data or ""), validate=True)
         except (ValueError, binascii.Error):
             raw = b""
         if not raw.startswith(b"\x89PNG\r\n\x1a\n"):
-            return {"ok": False, "error": "轉不成 PNG：再試一次看看"}
+            return {"ok": False, "error": T("err.png_fail")}
         dest = path.with_suffix(".png")
         if not dest.exists():
             tmp = dest.with_name(dest.name + ".tmp")
@@ -1030,12 +1058,16 @@ class App:
                 continue
             d = describe(info, i == 0, 0, time.time())
             if info.get("status") == "ok":
-                extra = "，".join(p for p in (info.get("plan"), d["word"] if d["bar"] is not None else "") if p)
-                text = f"{svc.name}：" + (extra or "登入成功") + (f"（{_reset_words(d['when'])}）" if d["when"] else "")
+                extra = T("common.sep").join(p for p in (d["plan"], d["word"] if d["bar"] is not None else "") if p)
+                said = extra or T("flow.signed_in")
+                text = (T("flow.line_reset", name=svc.name, text=said, reset=_reset_words(d["when"])) if d["when"]
+                        else T("flow.line", name=svc.name, text=said))
             elif info.get("status") == "no_login":
-                text = f"{svc.name}：沒有登入" + ("" if i == 0 else f"（只用 {SERVICES[0].name} 可以不管）")
+                said = T("flow.no_login") if i == 0 else T("flow.no_login_ok", first=SERVICES[0].name)
+                text = T("flow.line", name=svc.name, text=said)
             else:
-                text = f"{svc.name}：現在讀不到（{info.get('detail') or '可能是網路不通'}）"
+                why = info.get("detail") if i18n.raw_ok() else ""
+                text = T("flow.line", name=svc.name, text=T("flow.cant_read", why=why) if why else T("flow.cant_read_net"))
             lines.append({"ok": info.get("status") == "ok", "text": text})
         return {"account": f.account, "new": f.new, "phase": f.phase, "title": display(f.account, state),
                 "name": name_of(f.account, state), "elapsed": int(time.time() - f.started),
@@ -1048,9 +1080,9 @@ class App:
         if new:
             n = next_free()
             if n is None:
-                return {"ok": False, "error": f"已經有 {MAX_ACCOUNTS} 個帳號了，最多 {MAX_ACCOUNTS} 個：要加新的，先移除一個"}
+                return {"ok": False, "error": T("err.max_accounts", n=MAX_ACCOUNTS)}
         elif n not in accounts():
-            return {"ok": False, "error": "沒有這個帳號"}
+            return {"ok": False, "error": T("err.no_account")}
         flow = Flow(n, new)
         with self.lock:
             self.flow = flow
@@ -1096,11 +1128,12 @@ class App:
             return
         flow.phase = "fail"
         if "not_ready" in statuses:
-            flow.message = next(i.get("detail") for i in results.values() if i.get("status") == "not_ready")
+            detail = next(i.get("detail") for i in results.values() if i.get("status") == "not_ready")
+            flow.message = detail if i18n.raw_ok() and detail else T("flow.msg_open")
         elif all(s == "no_login" for s in statuses):
-            flow.message = "視窗關掉了，但讀不到登入。可能還沒登入完就關掉了，再試一次就好。"
+            flow.message = T("flow.msg_closed")
         else:
-            flow.message = "讀不到登入狀態（可能是網路不通），再試一次看看。"
+            flow.message = T("flow.msg_net")
 
     def login_action(self, action: str, body: dict) -> dict:
         with self.lock:
@@ -1126,10 +1159,10 @@ class App:
             if flow.new and flow.results and all(i.get("status") == "no_login" for i in flow.results.values()):
                 problem = remove_account(flow.account)
                 if problem == "open":
-                    return {"ok": False, "error": "那個登入視窗還開著：請先把它關掉，再按一次「先不要了」"}
+                    return {"ok": False, "error": T("err.login_open")}
                 self.forget_live(flow.account)
         elif action != "cancel":
-            return {"ok": False, "error": "不認得的動作"}
+            return {"ok": False, "error": T("err.bad_action")}
         with self.lock:
             if self.flow is flow:
                 self.flow = None
@@ -1196,6 +1229,11 @@ class App:
         if path == "/api/check-pc":
             self.check_pc()
             return {"ok": True}
+        if path == "/api/lang":  # 換語言（記在 settings.json）
+            value = str(body.get("lang") or "")
+            if value != "auto" and value not in i18n.CODES:
+                return {"ok": False, "error": T("err.bad_lang")}
+            return {"ok": True, "lang": i18n.choose(value)}
         if path == "/api/notices/clear":
             with self.lock:
                 self.notices.clear()
@@ -1209,7 +1247,7 @@ class App:
             return {"ok": True}
         if len(parts) == 3 and parts[:2] == ["api", "transcripts"]:
             return self.transcript_action(parts[2], body)
-        if len(parts) == 4 and parts[:2] == ["api", "jobs"] and parts[2] in JOB_WORDS:
+        if len(parts) == 4 and parts[:2] == ["api", "jobs"] and parts[2] in JOB_KINDS:
             if parts[2] == "transcribe" and parts[3] == "start":
                 return self.start_transcribe(body)
             if parts[2] == "transcribe" and parts[3] == "stop":
@@ -1223,7 +1261,7 @@ class App:
         if len(parts) == 4 and parts[:2] == ["api", "accounts"] and parts[2].isdigit():
             n, action = int(parts[2]), parts[3]
             if n not in accounts():
-                return {"ok": False, "error": "沒有這個帳號（可能已經移除了）"}
+                return {"ok": False, "error": T("err.no_account")}
             if action == "login":
                 return self.start_login(n)
             if action == "name":
@@ -1240,7 +1278,7 @@ class App:
                     return {"ok": False, "code": problem}
                 self.forget_live(n)
                 return {"ok": True}
-        return {"ok": False, "error": "不認得的動作"}
+        return {"ok": False, "error": T("err.bad_action")}
 
 
 def _version() -> str:
@@ -1284,9 +1322,9 @@ def make_handler(app: App):
             self._send(code, json.dumps(data, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8")
 
         def _deny(self) -> None:
-            page = ("<!DOCTYPE html><meta charset='utf-8'><title>AI 畫圖</title>"
-                    "<p style='font:18px sans-serif;margin:40px'>這個視窗已經沒有在用了：請把它關掉，"
-                    "再從桌面上的「AI 畫圖」圖示打開。</p>")
+            page = (f"<!DOCTYPE html><meta charset='utf-8'><title>{html.escape(T('app.title'))}</title>"
+                    f"<p style='font:18px sans-serif;margin:40px'>{html.escape(T('app.gone_title'))}："
+                    f"{html.escape(T('app.gone_text', icon=i18n.TITLES[0]))}</p>")
             self._send(403, page.encode("utf-8"), "text/html; charset=utf-8")
 
         def _allowed(self) -> bool:
@@ -1320,13 +1358,28 @@ def make_handler(app: App):
             if url.path.startswith("/img/"):
                 self._media(unquote(url.path.removeprefix("/img/")))
                 return
+            m = re.fullmatch(r"/ui/i18n/([A-Za-z-]+)\.json", url.path)
+            if m:  # 語言檔：只給 LANGS 裡有的
+                file = i18n.DIR / f"{m[1]}.json"
+                if m[1] in i18n.CODES and file.is_file():
+                    self._send(200, file.read_bytes(), TYPES[".json"], {"Cache-Control": "no-cache"})
+                else:
+                    self._send(404, b"not found", "text/plain")
+                return
             name = "index.html" if url.path == "/" else "icon.ico" if url.path == "/favicon.ico" else (
                 url.path.removeprefix("/ui/") if url.path.startswith("/ui/") else "")
             file = (UI / name).resolve() if name else None
             if not file or file.parent != UI.resolve() or not file.is_file() or file.suffix not in TYPES:
                 self._send(404, b"not found", "text/plain")
                 return
-            self._send(200, file.read_bytes(), TYPES[file.suffix])
+            body = file.read_bytes()
+            if file.name == "index.html":  # 第一眼就是使用者的語言（app.js 讀到語言檔之前）
+                words = {"lang": i18n.current(), "title": T("app.title"), "opening": T("app.opening"), "tabs": T("app.tabs")}
+                text = body.decode("utf-8")
+                for key, value in words.items():
+                    text = text.replace("{{" + key + "}}", html.escape(value))
+                body = text.encode("utf-8")
+            self._send(200, body, TYPES[file.suffix])
 
         do_HEAD = do_GET
 
@@ -1390,7 +1443,7 @@ def make_handler(app: App):
                 self._json({"ok": True})
                 return
             if not (self.headers.get("Content-Type") or "").startswith("application/json"):
-                self._json({"ok": False, "error": "格式不對"}, 400)
+                self._json({"ok": False, "error": T("err.format")}, 400)
                 return
             limit = 64 * 1024 * 1024 if self.path == "/api/works/png" else 65536  # 轉好的 PNG 比較大
             try:
@@ -1399,12 +1452,12 @@ def make_handler(app: App):
             except ValueError:
                 body = None
             if not isinstance(body, dict):
-                self._json({"ok": False, "error": "格式不對"}, 400)
+                self._json({"ok": False, "error": T("err.format")}, 400)
                 return
             try:
                 self._json(app.handle(urlsplit(self.path).path, body))
             except Exception as e:  # noqa: BLE001  畫面上說出錯了就好，服務不要停
-                self._json({"ok": False, "error": f"出錯了（{type(e).__name__}: {e}）"})
+                self._json({"ok": False, "error": T("err.crash", e=f"{type(e).__name__}: {e}")})
 
     return Handler
 
@@ -1482,7 +1535,7 @@ def find_app_window() -> int | None:
             title, cls = ctypes.create_unicode_buffer(256), ctypes.create_unicode_buffer(64)
             user32.GetWindowTextW(hwnd, title, 256)
             user32.GetClassNameW(hwnd, cls, 64)
-            if title.value == TITLE and cls.value.startswith("Chrome_WidgetWin"):
+            if title.value in i18n.TITLES and cls.value.startswith("Chrome_WidgetWin"):
                 found.append(hwnd)
         return True
 
@@ -1517,7 +1570,7 @@ def top_windows() -> dict[int, tuple[str, str]]:
             title, cls = ctypes.create_unicode_buffer(256), ctypes.create_unicode_buffer(64)
             user32.GetWindowTextW(hwnd, title, 256)
             user32.GetClassNameW(hwnd, cls, 64)
-            if title.value and title.value != TITLE:
+            if title.value and title.value not in i18n.TITLES:
                 found[hwnd] = (cls.value, title.value)
         return True
 
@@ -1572,7 +1625,8 @@ def open_file_dialog(title: str, start: Path | None = None) -> str | None:
                     ("pvReserved", ctypes.c_void_p), ("dwReserved", wintypes.DWORD), ("FlagsEx", wintypes.DWORD)]
 
     kinds = ";".join(f"*{ext}" for ext in transcript.AUDIO)
-    filters = ctypes.create_unicode_buffer(f"錄音檔（{kinds.replace(';', '、')}）\0{kinds}\0所有檔案\0*.*\0\0")
+    filters = ctypes.create_unicode_buffer(f"{T('dialog.audio_files', kinds=kinds.replace(';', T('common.sep')))}\0{kinds}\0"
+                                           f"{T('dialog.all_files')}\0*.*\0\0")
     buf = ctypes.create_unicode_buffer(4096)
     ofn = OPENFILENAMEW()
     ofn.lStructSize = ctypes.sizeof(OPENFILENAMEW)

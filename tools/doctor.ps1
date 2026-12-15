@@ -117,16 +117,17 @@ function Test-Sites([string[]]$Urls) {
 }
 
 # 主程式。-Quiet：只印有問題的（setup 用）。跑完 $script:DoctorProblems 是「會讓懶人包不能用」的問題有幾個，
-# $script:DoctorItems 是每個問題的 problem（怎麼了）和 fix（要做什麼），給 kit doctor --json（視窗程式）用
+# $script:DoctorItems 是每個問題的 problem（怎麼了）和 fix（要做什麼），給 kit doctor --json（視窗程式）用；
+# id、params 給視窗翻成別的語言（tools/ui/i18n 的 doctor.<id>、doctor.<id>_fix）
 # （不用 return：PowerShell 會把 Write-Output 的字也混進回傳值）
 function Invoke-Doctor([switch]$Quiet) {
   $script:DoctorProblems = 0
   $script:DoctorItems = @()
   function Say-Ok([string]$Msg) { if (-not $Quiet) { Write-Output "  ✓ $Msg" } }
   function Say-Note([string]$Msg) { Write-Output "  ・$Msg" }
-  function Say-Bad([string]$Msg, [string]$Fix) {
+  function Say-Bad([string]$Msg, [string]$Fix, [string]$Id = "", [hashtable]$Params = @{}) {
     $script:DoctorProblems++
-    $script:DoctorItems += [pscustomobject]@{ problem = $Msg; fix = $Fix }
+    $script:DoctorItems += [pscustomobject]@{ problem = $Msg; fix = $Fix; id = $Id; params = $Params }
     Write-Output "  ✗ $Msg"
     Write-Output "    → $Fix"
   }
@@ -144,17 +145,20 @@ function Invoke-Doctor([switch]$Quiet) {
   $chrome = Find-Chrome
   if (-not $chrome) {
     Say-Bad "這台電腦沒有 Google Chrome（懶人包要用 Chrome 讀登入狀態）" `
-      "到 https://www.google.com/chrome/ 下載安裝。沒有管理員權限的帳號，安裝程式會裝在你自己的資料夾；如果跳出要管理員密碼的視窗、又沒有密碼，就請 IT 幫忙安裝 Chrome"
+      "到 https://www.google.com/chrome/ 下載安裝。沒有管理員權限的帳號，安裝程式會裝在你自己的資料夾；如果跳出要管理員密碼的視窗、又沒有密碼，就請 IT 幫忙安裝 Chrome" `
+      "no_chrome"
   } else {
     Say-Ok "Chrome：有裝"
     $policy = Get-ChromePolicyBlock
     if ($policy) {
-      Say-Bad $policy "這台電腦被公司鎖住了，懶人包讀不到登入狀態。需要請 IT 開放 Chrome 的「RemoteDebuggingAllowed」設定"
+      Say-Bad $policy "這台電腦被公司鎖住了，懶人包讀不到登入狀態。需要請 IT 開放 Chrome 的「RemoteDebuggingAllowed」設定" `
+        "chrome_policy" @{ setting = ($policy -replace '^.*的 (\w+ = \d+).*$', '$1') }
     } elseif (Test-ChromeDebug $chrome) {
       Say-Ok "Chrome：可以在背景讀登入狀態"
     } else {
       Say-Bad "在背景開 Chrome 讀登入狀態失敗" `
-        "先把所有 Chrome 視窗關掉再試一次（kit doctor）；還是不行的話，可能是公司的設定或防毒軟體擋住了 Chrome 的「遠端偵錯」，需要請 IT 開放"
+        "先把所有 Chrome 視窗關掉再試一次（kit doctor）；還是不行的話，可能是公司的設定或防毒軟體擋住了 Chrome 的「遠端偵錯」，需要請 IT 開放" `
+        "chrome_debug"
     }
   }
 
@@ -165,9 +169,10 @@ function Invoke-Doctor([switch]$Quiet) {
   } else {
     $r = Invoke-Probe $uv @("--version")
     if ($r.Blocked) {
-      Say-Bad "uv 被擋住、不能執行（$uv）" "這台電腦被公司鎖住了，不能執行裝在使用者資料夾的程式。需要請 IT 開放執行 $uv 和 %APPDATA%\uv 底下的程式"
+      Say-Bad "uv 被擋住、不能執行（$uv）" "這台電腦被公司鎖住了，不能執行裝在使用者資料夾的程式。需要請 IT 開放執行 $uv 和 %APPDATA%\uv 底下的程式" `
+        "blocked" @{ what = "uv"; path = "$uv"; dirs = "$uv, %APPDATA%\uv" }
     } elseif (-not $r.Ok) {
-      Say-Bad "uv 執行失敗（$($r.Text)）" "重新執行 kit setup"
+      Say-Bad "uv 執行失敗（$($r.Text)）" "重新執行 kit setup" "failed" @{ what = "uv"; detail = "$($r.Text)" }
     } else {
       Say-Ok "uv：可以執行（$($r.Text)）"
       $find = Invoke-Probe $uv @("python", "find")
@@ -175,9 +180,10 @@ function Invoke-Doctor([switch]$Quiet) {
       if ($find.Ok -and $py -and (Test-Path -LiteralPath $py.Trim())) {
         $r = Invoke-Probe $py.Trim() @("-c", "print('ok')")
         if ($r.Blocked) {
-          Say-Bad "Python 被擋住、不能執行（$($py.Trim())）" "這台電腦被公司鎖住了，不能執行裝在使用者資料夾的程式。需要請 IT 開放執行 %APPDATA%\uv 底下的程式"
+          Say-Bad "Python 被擋住、不能執行（$($py.Trim())）" "這台電腦被公司鎖住了，不能執行裝在使用者資料夾的程式。需要請 IT 開放執行 %APPDATA%\uv 底下的程式" `
+            "blocked" @{ what = "Python"; path = "$($py.Trim())"; dirs = "%APPDATA%\uv" }
         } elseif (-not $r.Ok) {
-          Say-Bad "Python 執行失敗（$($r.Text)）" "重新執行 kit setup"
+          Say-Bad "Python 執行失敗（$($r.Text)）" "重新執行 kit setup" "failed" @{ what = "Python"; detail = "$($r.Text)" }
         } else {
           Say-Ok "Python：可以執行"
         }
@@ -189,26 +195,27 @@ function Invoke-Doctor([switch]$Quiet) {
     if (Test-Path -LiteralPath $muse) {
       $r = Invoke-Probe $muse @("--version")
       if ($r.Blocked) {
-        Say-Bad "muse-cli 被擋住、不能執行（$muse）" "這台電腦被公司鎖住了，不能執行裝在使用者資料夾的程式。需要請 IT 開放執行 %USERPROFILE%\.local\bin 底下的程式"
+        Say-Bad "muse-cli 被擋住、不能執行（$muse）" "這台電腦被公司鎖住了，不能執行裝在使用者資料夾的程式。需要請 IT 開放執行 %USERPROFILE%\.local\bin 底下的程式" `
+          "blocked" @{ what = "muse-cli"; path = "$muse"; dirs = "%USERPROFILE%\.local\bin" }
       } elseif ($r.Ok) {
         Say-Ok "muse-cli：可以執行（$($r.Text)）"
       } else {
-        Say-Bad "muse-cli 執行失敗（$($r.Text)）" "重新執行 kit setup"
+        Say-Bad "muse-cli 執行失敗（$($r.Text)）" "重新執行 kit setup" "failed" @{ what = "muse-cli"; detail = "$($r.Text)" }
       }
     }
   }
 
   # 4. 網路
   $sites = [ordered]@{
-    "https://pypi.org/simple/"       = @("安裝、更新畫圖工具", $true)
-    "https://files.pythonhosted.org/" = @("安裝、更新畫圖工具", $true)
-    "https://github.com/"            = @("下載 Python、更新懶人包", $true)
-    "https://api.github.com/"        = @("檢查懶人包有沒有新版", $false)
-    "https://muse.ai/"               = @("用 Muse 畫圖", $true)
-    "https://gemini.google.com/"     = @("用 Gemini 畫圖", $true)
+    "https://pypi.org/simple/"       = @("安裝、更新畫圖工具", $true, "tools")
+    "https://files.pythonhosted.org/" = @("安裝、更新畫圖工具", $true, "tools")
+    "https://github.com/"            = @("下載 Python、更新懶人包", $true, "python")
+    "https://api.github.com/"        = @("檢查懶人包有沒有新版", $false, "")
+    "https://muse.ai/"               = @("用 Muse 畫圖", $true, "muse")
+    "https://gemini.google.com/"     = @("用 Gemini 畫圖", $true, "gemini")
   }
   if (-not (Get-Command winget -ErrorAction SilentlyContinue) -and -not $uv) {
-    $sites["https://astral.sh/"] = @("安裝 uv（這台電腦沒有 winget）", $true)
+    $sites["https://astral.sh/"] = @("安裝 uv（這台電腦沒有 winget）", $true, "uv")
   }
   $net = Test-Sites @($sites.Keys)
   $bad = @($net.Keys | Where-Object { $net[$_] })
@@ -227,7 +234,7 @@ function Invoke-Doctor([switch]$Quiet) {
       $fix = "這台電腦的網路連不上 $host_（$($why)時要用）。先確認有沒有網路；公司電腦的話，需要請 IT 開放 $host_"
       if ($proxy) { $fix += "（這台電腦透過 proxy $proxy 上網，也可能是 proxy 擋住的）" }
       if ($sites[$u][1]) {
-        Say-Bad "連不上 $host_（$($net[$u])）" $fix
+        Say-Bad "連不上 $host_（$($net[$u])）" $fix "site" @{ host = $host_; err = "$($net[$u])"; why = $sites[$u][2]; proxy = "$proxy" }
       } else {
         Say-Note "連不上 $host_：暫時不能$($why)，其他照常"
       }
