@@ -45,7 +45,8 @@ jobs:
         run: |
           prev="$(git describe --tags --abbrev=0 "$GITHUB_REF_NAME^" 2>/dev/null || true)"
           changes="$(git log --no-merges --invert-grep --grep='^發版' --format='- %s' "${prev:+$prev..}$GITHUB_REF_NAME" \
-            -- . ':!docs' ':!tests' ':!.github' ':!tools/design' ':!tools/design_publish_check.py')"
+            -- . ':!docs' ':!tests' ':!.github' ':!tools/design' ':!tools/design_publish_check.py' \
+            ':!tools/carry' ':!打包帶走.bat' ':!還原帶走的檔案.bat' ':!.gitattributes')"
           [ -n "$changes" ] || changes="- 小修正"
           {
             echo "## 這一版改了什麼"

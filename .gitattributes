@@ -1,7 +1,12 @@
 *.ps1 text eol=crlf
+*.bat text eol=crlf
 # 發版的 zip（git archive）不放這些
 .github export-ignore
 docs export-ignore
 tools/design export-ignore
 tools/design_publish_check.py export-ignore
 tests export-ignore
+# 換電腦用的打包／還原（開發用，見 docs/換電腦.md）
+tools/carry export-ignore
+打包帶走.bat export-ignore
+還原帶走的檔案.bat export-ignore
